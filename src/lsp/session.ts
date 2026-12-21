@@ -142,6 +142,8 @@ export class LspSession {
   private everOpenedFiles = new Set<string>();
   /** `size|mtimeMs` at each open document's `didOpen`, keyed like `openInProcess`. */
   private readonly openedStamps = new Map<string, string>();
+  /** Each open document's `didOpen` text, keyed like `openInProcess`; kept only to complete outlines. */
+  private readonly sentText = new Map<string, string>();
   private initialProgressToken: ProgressToken | undefined;
   /**
    * Tokens this process has subscribed to. A token keeps its handler after its `end` on purpose: clangd
@@ -295,6 +297,7 @@ export class LspSession {
     this.abandonReadiness(this.process !== undefined);
     this.openInProcess.clear();
     this.openedStamps.clear();
+    this.sentText.clear();
     this.warm = false;
     // Before the spawn, not after it: the child is about to read the disk as it is now, and a baseline
     // taken later would be newer than the graph and hide every change since the load.
@@ -615,6 +618,7 @@ export class LspSession {
     if (this.process === proc) {
       this.openInProcess.set(key, file);
       if (tracked && stamp !== undefined) this.openedStamps.set(key, stamp);
+      if (this.config.completeOutline !== undefined) this.sentText.set(key, text);
     }
     try {
       await proc.connection.sendNotification("textDocument/didOpen", {
@@ -635,6 +639,7 @@ export class LspSession {
   private forgetDocument(key: string): void {
     this.openInProcess.delete(key);
     this.openedStamps.delete(key);
+    this.sentText.delete(key);
   }
 
   /**
@@ -792,14 +797,27 @@ export class LspSession {
     file: string,
   ): Promise<LspDocumentSymbol[] | null> {
     await this.ensureOpen(proc, file);
-    const result = await this.send<LspDocumentSymbol[] | null>(
-      proc,
-      "textDocument/documentSymbol",
-      {
+    return this.completedOutline(file, () =>
+      this.send<LspDocumentSymbol[] | null>(proc, "textDocument/documentSymbol", {
         textDocument: textDocumentId(this.openedPath(file)),
-      },
+      }),
     );
-    return result ?? null;
+  }
+
+  /** The server's outline, with what `config.completeOutline` reads from the file's text for this server. */
+  private async completedOutline(
+    file: string,
+    ask: () => Promise<LspDocumentSymbol[] | null>,
+  ): Promise<LspDocumentSymbol[] | null> {
+    const complete = this.config.completeOutline;
+    if (complete === undefined) return (await ask()) ?? null;
+    // Taken in the turn that queues the request: it is the buffer the server answers from. Nothing held means
+    // the server reads the disk itself.
+    const sent = this.sentText.get(pathKey(file));
+    const symbols = (await ask()) ?? null;
+    const completed = complete(sent ?? this.readFile(file), symbols ?? []);
+    // A null outline stays null unless the text adds an entry to it.
+    return symbols === null && completed.length === 0 ? null : completed;
   }
 
   /**
@@ -881,9 +899,11 @@ export class LspSession {
    */
   async documentSymbolTransient(file: string): Promise<LspDocumentSymbol[] | null> {
     return this.withTransientDocument<LspDocumentSymbol[] | null>(file, (asking) =>
-      asking.send<LspDocumentSymbol[] | null>("textDocument/documentSymbol", {
-        textDocument: textDocumentId(asking.openedAs),
-      }),
+      this.completedOutline(file, () =>
+        asking.send<LspDocumentSymbol[] | null>("textDocument/documentSymbol", {
+          textDocument: textDocumentId(asking.openedAs),
+        }),
+      ),
     );
   }
 
@@ -922,6 +942,8 @@ export class LspSession {
     // No child is left to answer a wait that is standing, so its waits end here; the generation is left
     // alone because a session thrown away and started again is not a replacement a request is measuring.
     this.abandonReadiness(true);
+    // The manager keeps a disposed session, so the document texts would stay with it.
+    this.sentText.clear();
     proc?.kill();
   }
 }
