@@ -168,7 +168,7 @@ describe("the one guarded send()", () => {
     expect(goplsCapabilities.textDocument?.hover).toBeUndefined();
   });
 
-  it("keeps clangd's compile database in the initialize params and gopls without initializationOptions", async () => {
+  it("keeps clangd's compile database in the initialize params and gives gopls only the debounce delay", async () => {
     const clangd = started(clangdConfig);
     await clangd.session.documentSymbol("/proj/a.cpp");
     expect(clangd.server.requests[0]?.[1]).toMatchObject({
@@ -177,7 +177,9 @@ describe("the one guarded send()", () => {
 
     const gopls = started(goplsConfig);
     await gopls.session.documentSymbol("/proj/a.go");
-    expect(gopls.server.requests[0]?.[1]).not.toHaveProperty("initializationOptions");
+    expect(gopls.server.requests[0]?.[1]).toHaveProperty("initializationOptions", {
+      watchedFileDelay: "1h",
+    });
   });
 
   it("opens a document with the config's languageId", async () => {

@@ -125,8 +125,8 @@ available (Windows); say in the pull request which drivers you ran. The extracti
 - gopls and tsgo hold a loaded package graph and hear of disk changes only from their client. Before every type-aware
   call the session snapshots the relevant files (Go: `.go`, `go.mod`, `go.work`; TypeScript: sources, `package.json`
   files and every config reached by `references` and `extends`), pushes what changed (`didClose`, then
-  `workspace/didChangeWatchedFiles`), and disposes the session if the snapshot cannot be taken within its bound. Slow,
-  never stale.
+  `workspace/didChangeWatchedFiles`, then whatever barrier the server needs before the next request), and disposes the
+  session if the snapshot cannot be taken within its bound. Slow, never stale.
 - clangd's background index cannot be made current by a push, which only enqueues re-indexing. The diff is therefore
   reported as drift, never as freshness; a diff that cannot be taken is reported as unknown drift. An answer known to be
   behind the disk says so.
