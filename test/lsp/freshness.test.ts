@@ -73,6 +73,8 @@ function started(
     kill?: () => void;
     alive?: () => boolean;
     notify?: (method: string, params: unknown) => unknown;
+    /** Off unless a test is about it: the others pin the push itself. */
+    barrier?: boolean;
   } = {},
 ): Harness {
   let current = snapshot;
@@ -87,7 +89,10 @@ function started(
     walks += 1;
     return current;
   };
-  const session = sessionOver(server, { config: { ...goplsConfig, moduleSnapshot: walk } });
+  const changeBarrierFile = options.barrier ? goplsConfig.changeBarrierFile : undefined;
+  const session = sessionOver(server, {
+    config: { ...goplsConfig, moduleSnapshot: walk, changeBarrierFile },
+  });
   return {
     server,
     session,
@@ -480,3 +485,109 @@ describe("the one-file staleness check behind go_file_symbols", () => {
     expect(walks).toBe(1);
   });
 });
+
+describe("the change barrier behind a gopls push", () => {
+  const goModPath = join("/mod", "go.mod");
+  const goMod = shown(goModPath);
+
+  it("opens and closes go.mod after the report, so no request overtakes a debounced change", async () => {
+    const h = started(new Map([["/mod/a.go", "1|1"]]), { barrier: true });
+    await h.session.documentSymbol("/mod/a.go");
+    const beforePush = h.sent();
+    h.setSnapshot(new Map([["/mod/a.go", "2|2"]]));
+
+    expect(await h.session.refreshModuleSnapshot()).toEqual({ kind: "pushed", changedFiles: 1 });
+    expect(sequence(h.server, beforePush).slice(-3)).toEqual([
+      WATCHED,
+      `${OPEN} ${goMod}`,
+      `${CLOSE} ${goMod}`,
+    ]);
+    expect(sentTo(h.server, OPEN).at(-1)?.[1]).toMatchObject({
+      textDocument: { languageId: "go.mod" },
+    });
+    expect(h.session.getOpenedFiles()).toEqual(["/mod/a.go"]);
+  });
+
+  it("leaves a go.mod that someone else holds open, and still sends a didOpen behind the report", async () => {
+    const h = started(new Map([["/mod/a.go", "1|1"]]), { barrier: true });
+    await h.session.documentSymbol("/mod/a.go");
+
+    await h.session.withTransientDocument(goModPath, async () => {
+      const beforePush = h.sent();
+      h.setSnapshot(new Map([["/mod/a.go", "2|2"]]));
+      await h.session.refreshModuleSnapshot();
+      expect(sequence(h.server, beforePush).slice(-3)).toEqual([
+        WATCHED,
+        `${CLOSE} ${goMod}`,
+        `${OPEN} ${goMod}`,
+      ]);
+    });
+  });
+
+  it("reloads when the barrier itself fails, because the report may not be applied yet", async () => {
+    const kill = vi.fn();
+    const h = started(new Map([["/mod/a.go", "1|1"]]), {
+      barrier: true,
+      kill,
+      notify: (method) => {
+        if (method === OPEN && sentTo(h.server, WATCHED).length > 0) {
+          throw new Error("EPIPE: the child stopped reading");
+        }
+      },
+    });
+    await h.session.documentSymbol("/mod/a.go");
+    h.setSnapshot(new Map([["/mod/a.go", "2|2"]]));
+
+    expect((await h.session.refreshModuleSnapshot()).kind).toBe("reloaded");
+    expect(kill).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { inFlight: "the holder's didOpen", method: OPEN, afterReport: false },
+    { inFlight: "the holder's didClose", method: CLOSE, afterReport: false },
+    { inFlight: "the barrier's didClose", method: CLOSE, afterReport: true },
+  ])(
+    "pairs every go.mod didOpen with one didClose when the barrier overlaps $inFlight",
+    async ({ method, afterReport }) => {
+      const written = deferred();
+      let stalled = false;
+      const h = started(new Map([["/mod/a.go", "1|1"]]), {
+        barrier: true,
+        notify: (sent, params) => {
+          if (stalled || sent !== method || pathOfDocumentId(params) !== goMod) return undefined;
+          if (afterReport && sentTo(h.server, WATCHED).length === 0) return undefined;
+          stalled = true;
+          return written.promise;
+        },
+      });
+      await h.session.documentSymbol("/mod/a.go");
+
+      const asked = deferred();
+      // Only the last case needs the holder to still be asking when the barrier starts.
+      if (!afterReport) asked.resolve();
+      const holder = h.session.withTransientDocument(goModPath, () => asked.promise);
+      if (afterReport) await vi.waitFor(() => expect(sentTo(h.server, OPEN)).toHaveLength(2));
+      else await vi.waitFor(() => expect(stalled).toBe(true));
+
+      h.setSnapshot(new Map([["/mod/a.go", "2|2"]]));
+      const refreshed = h.session.refreshModuleSnapshot();
+      await vi.waitFor(() => expect(stalled && sentTo(h.server, WATCHED).length > 0).toBe(true));
+      asked.resolve();
+      await new Promise((done) => setImmediate(done));
+      written.resolve();
+      await Promise.all([holder, refreshed]);
+
+      const wire = sequence(h.server).filter((entry) => entry.endsWith(` ${goMod}`));
+      expect(wire).toEqual(wire.map((_, index) => `${index % 2 === 0 ? OPEN : CLOSE} ${goMod}`));
+      expect(wire.length % 2).toBe(0);
+    },
+  );
+});
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}

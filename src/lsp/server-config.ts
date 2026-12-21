@@ -1,5 +1,7 @@
-import { isAbsolute } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
+import type { LspDocumentSymbol } from "../clangd/outline.js";
 import { takeModuleSnapshot } from "../gopls/module-snapshot.js";
+import { withImportBindings } from "../tsgo/import-bindings.js";
 import { tsLanguageId } from "../tsgo/language.js";
 import { takeWorkspaceSnapshot, workspaceSnapshotReason } from "../tsgo/workspace-snapshot.js";
 import { fileUri } from "./document-uri.js";
@@ -32,11 +34,25 @@ export interface LanguageServerConfig {
   /** clangd only: an empty outline before the first non-empty one is `cold-empty`, never a confident empty. */
   readonly documentSymbolNeedsWarmth: boolean;
   /**
+   * For a server whose outline leaves out declarations the tools address: the outline completed from the
+   * file's text. tsgo 7.1 stopped listing import bindings.
+   */
+  readonly completeOutline?: (
+    text: string,
+    symbols: readonly LspDocumentSymbol[],
+  ) => LspDocumentSymbol[];
+  /**
    * Only a server that holds a package graph has one: the bounded walk that proves that
    * graph before a type-aware answer. A config without one is never walked, so a clangd session
    * starts no module scan and proves nothing it cannot use.
    */
   readonly moduleSnapshot?: ModuleSnapshotFn;
+  /**
+   * For a server that may apply `didChangeWatchedFiles` later than it reads it: a document whose `didOpen`
+   * or `didClose` forces the pending changes in first. gopls 0.25 debounces them, so a request sent right
+   * behind the notification is otherwise answered from the graph as it was before the change.
+   */
+  readonly changeBarrierFile?: (root: string) => string;
   /**
    * Why `moduleSnapshot` answered nothing, for a walk that knows more than the engine it is handed to: tsgo's
    * walk can fail because a config's closure leads to a file that is not there or lies outside the workspace,
@@ -248,7 +264,7 @@ export const goplsConfig: LanguageServerConfig = {
   command: "gopls",
   commandEnvOverride: "MCP_CODE_NAV_GOPLS",
   installHint: "run go install golang.org/x/tools/gopls@latest",
-  languageIdFor: () => "go",
+  languageIdFor: (file) => (basename(file) === "go.mod" ? "go.mod" : "go"),
   argv: () => [],
   // GOWORK=off keeps one answer inside one module; GOTOOLCHAIN=local keeps a
   // `go.mod` that demands a newer toolchain from turning a read-only lookup into a download.
@@ -259,6 +275,10 @@ export const goplsConfig: LanguageServerConfig = {
     // gopls only creates the initial-load progress token for a client that declares `workDoneProgress`;
     // without it no `$/progress` ever arrives and readiness can never be proven.
     capabilities: { ...CLIENT_CAPABILITIES, window: { workDoneProgress: true } },
+    // The debounce timer must never fire: a flush it started can still be applying when the barrier below
+    // finds the queue empty. A zero delay is still a timer, so the delay is long instead. Versions without
+    // the setting report it as unexpected and carry on.
+    initializationOptions: { watchedFileDelay: "1h" },
   }),
   allowedRequests: new Set([
     "initialize",
@@ -278,6 +298,7 @@ export const goplsConfig: LanguageServerConfig = {
   documentSymbolNeedsWarmth: false,
   // The only server kind whose answer is a loaded package graph, so the only one that is walked.
   moduleSnapshot: takeModuleSnapshot,
+  changeBarrierFile: (root) => join(root, "go.mod"),
 };
 
 /**
@@ -400,6 +421,7 @@ export function tsgoConfig(binary: TsgoBinary): LanguageServerConfig {
     // tsgo's `documentSymbol` is syntactic and correct on the first call , so an empty outline is
     // the file's own answer and never a cold index, exactly as with gopls.
     documentSymbolNeedsWarmth: false,
+    completeOutline: withImportBindings,
     readinessProof: "documents-opened",
     serverRequests: TSGO_SERVER_REQUESTS,
     // The module-freshness engine over a workspace instead of a module: the walk, and
