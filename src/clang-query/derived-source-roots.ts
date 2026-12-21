@@ -10,9 +10,7 @@ export const SOURCE_ROOT_MAX_ASCENT = 4;
 
 /** Why no root was derived; `sources-under-project-root` is not a failure - projectRoot alone is the tree. */
 export type SourceRootDerivationReason =
-  | "compile-db-unlistable"
-  | "sources-under-project-root"
-  | "no-ancestor-holds-sources";
+  "compile-db-unlistable" | "sources-under-project-root" | "no-ancestor-holds-sources";
 
 export type SourceRootDerivation =
   | { readonly kind: "derived"; readonly root: string; readonly tusOutsideRoots: number }

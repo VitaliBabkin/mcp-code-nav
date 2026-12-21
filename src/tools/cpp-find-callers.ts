@@ -480,6 +480,6 @@ export function registerCppFindCallers(server: McpServer, sessions: LspSessionMa
       inputSchema: CppFindCallersInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runCppFindCallers(sessions, args as CppFindCallersInputType),
+    async (args) => runCppFindCallers(sessions, args),
   );
 }

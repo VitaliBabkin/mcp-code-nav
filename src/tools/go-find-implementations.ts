@@ -221,7 +221,6 @@ export function registerGoFindImplementations(
       inputSchema: GoFindImplementationsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) =>
-      runGoFindImplementations(sessions, args as GoFindImplementationsInputType, deps),
+    async (args) => runGoFindImplementations(sessions, args, deps),
   );
 }

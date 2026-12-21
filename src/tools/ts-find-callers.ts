@@ -455,6 +455,6 @@ export function registerTsFindCallers(
       inputSchema: TsFindCallersInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runTsFindCallers(sessions, args as TsFindCallersInputType, deps),
+    async (args) => runTsFindCallers(sessions, args, deps),
   );
 }

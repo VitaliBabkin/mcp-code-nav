@@ -150,8 +150,7 @@ export interface TsUncoveredBlock {
 
 /** Exactly one of these two blocks is on every TS answer: what loaded, or why that is not known. */
 export type TsScopeProjects =
-  | { readonly projects: TsProjectsBlock }
-  | { readonly projectsUnavailable: string };
+  { readonly projects: TsProjectsBlock } | { readonly projectsUnavailable: string };
 
 /** Exactly one of these two: the sources no project includes, or why the set cannot be proved. */
 export type TsScopeUncovered =

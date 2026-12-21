@@ -12,7 +12,7 @@ const CompileCommandEntry = z
     output: z.unknown().optional(),
   })
   .refine((entry) => entry.command !== undefined || entry.arguments !== undefined, {
-    message: 'missing key "command" or "arguments"',
+    error: 'missing key "command" or "arguments"',
   });
 
 const CompileCommandsSchema = z.array(CompileCommandEntry);

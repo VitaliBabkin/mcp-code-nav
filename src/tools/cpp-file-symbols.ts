@@ -160,6 +160,6 @@ export function registerCppFileSymbols(server: McpServer, sessions: LspSessionMa
       inputSchema: CppFileSymbolsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runCppFileSymbols(sessions, args as CppFileSymbolsInputType),
+    async (args) => runCppFileSymbols(sessions, args),
   );
 }

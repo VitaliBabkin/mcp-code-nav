@@ -288,6 +288,6 @@ export function registerGoFindReferences(
       inputSchema: GoFindReferencesInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runGoFindReferences(sessions, args as GoFindReferencesInputType, deps),
+    async (args) => runGoFindReferences(sessions, args, deps),
   );
 }

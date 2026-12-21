@@ -29,8 +29,7 @@ function namingBudgetReason(budget: Budget): string {
 }
 
 type OutlineRead =
-  | { readonly symbols: readonly LspDocumentSymbol[] }
-  | { readonly failure: string };
+  { readonly symbols: readonly LspDocumentSymbol[] } | { readonly failure: string };
 
 /** What the naming step knows about one location, before any tool puts it into its own row shape. */
 export interface NamedSymbol {

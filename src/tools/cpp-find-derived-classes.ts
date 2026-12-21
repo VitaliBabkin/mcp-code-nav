@@ -481,7 +481,7 @@ export function registerCppFindDerivedClasses(server: McpServer, deps: CppFindDe
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async (args, extra: RequestHandlerExtra<ServerRequest, ServerNotification>) =>
-      runCppFindDerivedClasses(deps, args as CppFindDerivedClassesInputType, {
+      runCppFindDerivedClasses(deps, args, {
         signal: extra.signal,
         sendNotification: extra.sendNotification,
         progressToken: extra._meta?.progressToken,

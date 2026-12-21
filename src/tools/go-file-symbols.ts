@@ -78,6 +78,6 @@ export function registerGoFileSymbols(server: McpServer, sessions: LspSessionMan
       inputSchema: GoFileSymbolsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runGoFileSymbols(sessions, args as GoFileSymbolsInputType),
+    async (args) => runGoFileSymbols(sessions, args),
   );
 }

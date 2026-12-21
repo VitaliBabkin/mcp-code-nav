@@ -29,9 +29,7 @@ const STDERR_SETTLE_MS = 250;
 export type { FreshnessOutcome, ModuleSnapshotFn, SnapshotDiff } from "./module-freshness.js";
 
 export type DocumentSymbolState =
-  | { state: "ok"; symbols: LspDocumentSymbol[] }
-  | { state: "empty" }
-  | { state: "cold-empty" };
+  { state: "ok"; symbols: LspDocumentSymbol[] } | { state: "empty" } | { state: "cold-empty" };
 
 export interface LspSessionOptions {
   root: string;
