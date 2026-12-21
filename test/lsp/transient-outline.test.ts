@@ -65,6 +65,14 @@ describe("LspSession.documentSymbolTransient", () => {
     expect(session.getOpenedFiles()).toEqual(["/mod/a.go"]);
   });
 
+  it("records a file a tracked outline asks for while a transient read holds it", async () => {
+    const { session } = running();
+    await session.withTransientDocument("/mod/a.go", async () => {
+      await session.documentSymbol("/mod/a.go");
+    });
+    expect(session.getOpenedFiles()).toEqual(["/mod/a.go"]);
+  });
+
   it("still closes the file when the read itself failed, and reports the failure", async () => {
     const server = fakeServer({
       respond: (method) => {

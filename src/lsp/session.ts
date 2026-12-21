@@ -184,11 +184,43 @@ export class LspSession {
       notify: (method, params) => this.liveProcess().connection.sendNotification(method, params),
       closeOpen: (path) => this.closeOpenFile(this.liveProcess(), path),
       openedAs: (path) => this.openInProcess.get(pathKey(path)),
+      applyPushed: () => this.passChangeBarrier(),
       isLive: () => this.process !== undefined && this.process.isAlive(),
       dispose: () => {
         this.dispose();
       },
     });
+  }
+
+  /**
+   * Sends the `didOpen`/`didClose` pair `changeBarrierFile` asks for. A barrier document someone already
+   * holds is closed and re-opened instead, so it is still held afterwards.
+   */
+  private async passChangeBarrier(): Promise<void> {
+    const file = this.config.changeBarrierFile?.(this.root);
+    if (file === undefined) return;
+    const release = await this.holdDocument(this.liveProcess(), file, true);
+    await release();
+  }
+
+  /**
+   * Opens `file` untracked unless it is already held; `reopenHeld` closes and re-opens a held one. The returned
+   * release closes only a document that was not held before, so a held one stays held.
+   */
+  private async holdDocument(
+    proc: LspProcess,
+    file: string,
+    reopenHeld: boolean,
+  ): Promise<() => Promise<void>> {
+    const held = this.openInProcess.has(pathKey(file));
+    // Both are queued before either is awaited: a holder releasing between them would find nothing to close,
+    // and the re-opened document would then have no owner.
+    const closed = held && reopenHeld ? this.closeOpenFile(proc, file) : undefined;
+    const opened = !held || reopenHeld ? this.openDocument(proc, file, false) : undefined;
+    await Promise.all([closed, opened]);
+    return async () => {
+      if (!held) await this.closeOpenFile(proc, file);
+    };
   }
 
   /** The same three services, handed to the engine that compares an index against the sources on disk. */
@@ -557,7 +589,12 @@ export class LspSession {
   private async ensureOpen(proc: LspProcess, file: string): Promise<void> {
     const key = pathKey(file);
     if (this.openInProcess.has(key)) await this.closeIfStale(proc, file);
-    if (this.openInProcess.has(key)) return;
+    if (this.openInProcess.has(key)) {
+      // Held by a transient read that is still running: this caller asked for the file by name, so the
+      // opened-file search must still see it after that read lets go.
+      this.everOpenedFiles.add(file);
+      return;
+    }
     await this.openDocument(proc, file, true);
   }
 
@@ -572,21 +609,32 @@ export class LspSession {
     // lands between them leaves a stamp that reports this text as stale the moment it is sent.
     const stamp = fileStamp(file);
     const text = this.readFile(file);
-    await proc.connection.sendNotification("textDocument/didOpen", {
-      textDocument: {
-        uri: fileUri(file),
-        languageId: this.config.languageIdFor(file),
-        version: 1,
-        text,
-      },
-    });
-    // A process replaced or disposed while the write was in flight took its held set with it; recording this
-    // file now would claim the replacement holds a document that only the dead child was given.
-    if (this.process !== proc) return;
-    this.openInProcess.set(key, file);
-    if (!tracked) return;
-    this.everOpenedFiles.add(file);
-    if (stamp !== undefined) this.openedStamps.set(key, stamp);
+    // The held set changes when a notification is queued, not when its write ends: writes keep their order,
+    // and a concurrent caller reading a stale set would open or close the same document a second time.
+    // A process already replaced or disposed is not the one the set describes.
+    if (this.process === proc) {
+      this.openInProcess.set(key, file);
+      if (tracked && stamp !== undefined) this.openedStamps.set(key, stamp);
+    }
+    try {
+      await proc.connection.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: fileUri(file),
+          languageId: this.config.languageIdFor(file),
+          version: 1,
+          text,
+        },
+      });
+    } catch (e) {
+      this.forgetDocument(key);
+      throw e;
+    }
+    if (tracked && this.process === proc) this.everOpenedFiles.add(file);
+  }
+
+  private forgetDocument(key: string): void {
+    this.openInProcess.delete(key);
+    this.openedStamps.delete(key);
   }
 
   /**
@@ -611,11 +659,10 @@ export class LspSession {
     const key = pathKey(file);
     const opened = this.openInProcess.get(key);
     if (opened === undefined) return;
+    this.forgetDocument(key);
     await proc.connection.sendNotification("textDocument/didClose", {
       textDocument: textDocumentId(opened),
     });
-    this.openInProcess.delete(key);
-    this.openedStamps.delete(key);
   }
 
   /** Proves the server's package graph current before a type-aware call. */
@@ -814,8 +861,7 @@ export class LspSession {
     ask: (asking: TransientAsking) => Promise<T>,
   ): Promise<T> {
     const proc = await this.ensureProcess();
-    const heldOpen = this.openInProcess.has(pathKey(file));
-    if (!heldOpen) await this.openDocument(proc, file, false);
+    const release = await this.holdDocument(proc, file, false);
     const asking: TransientAsking = {
       openedAs: this.openedPath(file),
       send: <R>(method: string, params: unknown): Promise<R> => this.send<R>(proc, method, params),
@@ -824,8 +870,7 @@ export class LspSession {
       return await ask(asking);
     } finally {
       // A child that died or was discarded needs no `didClose`; the set it was in is cleared when it is replaced.
-      if (!heldOpen && proc.isAlive() && !this.discarded.has(proc))
-        await this.closeOpenFile(proc, file);
+      if (proc.isAlive() && !this.discarded.has(proc)) await release();
     }
   }
 

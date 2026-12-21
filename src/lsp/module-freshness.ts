@@ -78,6 +78,8 @@ export async function pushFileChanges(deps: FileChangePush, diff: SnapshotDiff):
 /** What the engine may ask of the session it belongs to, and nothing else. */
 export interface ModuleFreshnessDeps extends FileChangePush {
   readonly root: string;
+  /** Returns once the server is bound to apply the pushed changes before it answers anything further. */
+  applyPushed: () => Promise<void>;
   /** Retake the walk over the module. */
   takeSnapshot: ModuleSnapshotFn;
   /**
@@ -193,6 +195,7 @@ export class ModuleFreshness {
     }
     try {
       await this.pushDiff(diff);
+      await this.deps.applyPushed();
     } catch (e) {
       // Half a push is worse than none: some paths were reported and the rest were not, and only a
       // reloaded graph makes that whole again. Reported rather than rethrown, so a caller branches on
