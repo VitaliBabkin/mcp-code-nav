@@ -399,6 +399,6 @@ export function registerGoFindCallers(
       inputSchema: GoFindCallersInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runGoFindCallers(sessions, args as GoFindCallersInputType, deps),
+    async (args) => runGoFindCallers(sessions, args, deps),
   );
 }

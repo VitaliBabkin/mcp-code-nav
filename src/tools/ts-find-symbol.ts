@@ -693,6 +693,6 @@ export function registerTsFindSymbol(
       inputSchema: TsFindSymbolInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runTsFindSymbol(sessions, args as TsFindSymbolInputType, deps),
+    async (args) => runTsFindSymbol(sessions, args, deps),
   );
 }

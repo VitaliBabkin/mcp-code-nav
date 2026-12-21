@@ -348,6 +348,6 @@ export function registerCppFindReferences(server: McpServer, sessions: LspSessio
       inputSchema: CppFindReferencesInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runCppFindReferences(sessions, args as CppFindReferencesInputType),
+    async (args) => runCppFindReferences(sessions, args),
   );
 }

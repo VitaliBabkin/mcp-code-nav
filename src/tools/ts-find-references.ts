@@ -309,6 +309,6 @@ export function registerTsFindReferences(
       inputSchema: TsFindReferencesInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runTsFindReferences(sessions, args as TsFindReferencesInputType, deps),
+    async (args) => runTsFindReferences(sessions, args, deps),
   );
 }

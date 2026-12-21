@@ -243,7 +243,6 @@ export function registerTsFindImplementations(
       inputSchema: TsFindImplementationsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) =>
-      runTsFindImplementations(sessions, args as TsFindImplementationsInputType, deps),
+    async (args) => runTsFindImplementations(sessions, args, deps),
   );
 }

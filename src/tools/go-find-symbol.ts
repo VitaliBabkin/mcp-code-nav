@@ -476,6 +476,6 @@ export function registerGoFindSymbol(
       inputSchema: GoFindSymbolInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runGoFindSymbol(sessions, args as GoFindSymbolInputType, deps),
+    async (args) => runGoFindSymbol(sessions, args, deps),
   );
 }

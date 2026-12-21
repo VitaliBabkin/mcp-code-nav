@@ -331,8 +331,7 @@ export async function resolveCppDeclaration(
 
 /** How the shared resolver answered: a declaration, or that only clangd's index can supply one. */
 export type CppResolution =
-  | { readonly declaration: CppDeclaration }
-  | { readonly needsIndex: true };
+  { readonly declaration: CppDeclaration } | { readonly needsIndex: true };
 
 /**
  * This server's watermark on clangd's symbol list — a bound this server owns, not a claim about clangd. An

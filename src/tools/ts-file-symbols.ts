@@ -216,6 +216,6 @@ export function registerTsFileSymbols(server: McpServer, sessions: LspSessionMan
       inputSchema: TsFileSymbolsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runTsFileSymbols(sessions, args as TsFileSymbolsInputType),
+    async (args) => runTsFileSymbols(sessions, args),
   );
 }

@@ -198,6 +198,6 @@ export function registerCppFindSymbol(server: McpServer, sessions: LspSessionMan
       inputSchema: CppFindSymbolInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => runCppFindSymbol(sessions, args as CppFindSymbolInputType),
+    async (args) => runCppFindSymbol(sessions, args),
   );
 }
