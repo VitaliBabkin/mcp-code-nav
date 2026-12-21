@@ -1,5 +1,7 @@
 import { basename, isAbsolute, join } from "node:path";
+import type { LspDocumentSymbol } from "../clangd/outline.js";
 import { takeModuleSnapshot } from "../gopls/module-snapshot.js";
+import { withImportBindings } from "../tsgo/import-bindings.js";
 import { tsLanguageId } from "../tsgo/language.js";
 import { takeWorkspaceSnapshot, workspaceSnapshotReason } from "../tsgo/workspace-snapshot.js";
 import { fileUri } from "./document-uri.js";
@@ -31,6 +33,14 @@ export interface LanguageServerConfig {
   readonly allowedRequests: ReadonlySet<string>;
   /** clangd only: an empty outline before the first non-empty one is `cold-empty`, never a confident empty. */
   readonly documentSymbolNeedsWarmth: boolean;
+  /**
+   * For a server whose outline leaves out declarations the tools address: the outline completed from the
+   * file's text. tsgo 7.1 stopped listing import bindings.
+   */
+  readonly completeOutline?: (
+    text: string,
+    symbols: readonly LspDocumentSymbol[],
+  ) => LspDocumentSymbol[];
   /**
    * Only a server that holds a package graph has one: the bounded walk that proves that
    * graph before a type-aware answer. A config without one is never walked, so a clangd session
@@ -411,6 +421,7 @@ export function tsgoConfig(binary: TsgoBinary): LanguageServerConfig {
     // tsgo's `documentSymbol` is syntactic and correct on the first call , so an empty outline is
     // the file's own answer and never a cold index, exactly as with gopls.
     documentSymbolNeedsWarmth: false,
+    completeOutline: withImportBindings,
     readinessProof: "documents-opened",
     serverRequests: TSGO_SERVER_REQUESTS,
     // The module-freshness engine over a workspace instead of a module: the walk, and
