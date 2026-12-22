@@ -1,5 +1,6 @@
 import { basename, isAbsolute, join } from "node:path";
 import type { LspDocumentSymbol } from "../clangd/outline.js";
+import { GO_MOD } from "../gopls/module-root.js";
 import { takeModuleSnapshot } from "../gopls/module-snapshot.js";
 import { withImportBindings } from "../tsgo/import-bindings.js";
 import { tsLanguageId } from "../tsgo/language.js";
@@ -40,6 +41,7 @@ export interface LanguageServerConfig {
   readonly completeOutline?: (
     text: string,
     symbols: readonly LspDocumentSymbol[],
+    file: string,
   ) => LspDocumentSymbol[];
   /**
    * Only a server that holds a package graph has one: the bounded walk that proves that
@@ -264,7 +266,7 @@ export const goplsConfig: LanguageServerConfig = {
   command: "gopls",
   commandEnvOverride: "MCP_CODE_NAV_GOPLS",
   installHint: "run go install golang.org/x/tools/gopls@latest",
-  languageIdFor: (file) => (basename(file) === "go.mod" ? "go.mod" : "go"),
+  languageIdFor: (file) => (basename(file) === GO_MOD ? GO_MOD : "go"),
   argv: () => [],
   // GOWORK=off keeps one answer inside one module; GOTOOLCHAIN=local keeps a
   // `go.mod` that demands a newer toolchain from turning a read-only lookup into a download.
@@ -298,7 +300,7 @@ export const goplsConfig: LanguageServerConfig = {
   documentSymbolNeedsWarmth: false,
   // The only server kind whose answer is a loaded package graph, so the only one that is walked.
   moduleSnapshot: takeModuleSnapshot,
-  changeBarrierFile: (root) => join(root, "go.mod"),
+  changeBarrierFile: (root) => join(root, GO_MOD),
 };
 
 /**

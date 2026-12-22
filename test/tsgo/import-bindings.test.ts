@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LspDocumentSymbol } from "../../src/clangd/outline.js";
-import { importBindings, withImportBindings } from "../../src/tsgo/import-bindings.js";
+import { VARIABLE, importBindings, withImportBindings } from "../../src/tsgo/import-bindings.js";
 
 /** `name startLine:startChar-endLine:endChar @nameChar`, the parts of an entry the tools read. */
 function spelled(entry: LspDocumentSymbol): string {
@@ -12,7 +12,8 @@ function spelled(entry: LspDocumentSymbol): string {
 }
 
 const bound = (text: string): string[] => importBindings(text).map(spelled);
-const names = (text: string): string[] => importBindings(text).map((entry) => entry.name);
+const names = (text: string, file?: string): string[] =>
+  importBindings(text, file).map((entry) => entry.name);
 
 describe("importBindings", () => {
   it("gives each form the ranges tsgo 7.0 gave it", () => {
@@ -114,8 +115,6 @@ describe("importBindings", () => {
 });
 
 describe("withImportBindings", () => {
-  /** The LSP `SymbolKind.Variable`. */
-  const VARIABLE = 13;
   const entry = (name: string, line: number, character: number): LspDocumentSymbol => ({
     name,
     kind: VARIABLE,
@@ -140,5 +139,40 @@ describe("withImportBindings", () => {
     const listed = [entry("a", 0, 7), entry("z", 1, 13)];
 
     expect(withImportBindings(text, listed)).toEqual(listed);
+  });
+});
+
+describe("importBindings on text that could hide an import", () => {
+  it.each([
+    ["a regex after a statement head", 'if (x) /{/.test(y);\nimport a from "./t.js";'],
+    ["a regex after for await", 'for await (const v of w) /{/.test(v);\nimport a from "./t.js";'],
+    ["a U+2028 ending a line comment", '// note\u2028import a from "./t.js";'],
+    ["a negated regex after a block", 'if (x) {} !/`/.test(y);\nimport a from "./t.js";'],
+  ])("reads past %s", (_what, text) => {
+    expect(names(text)).toEqual(["a"]);
+  });
+
+  it("still divides after a call that is only named like a statement head", () => {
+    expect(names('o.if(x) / 2; const s = "/";\nimport a from "./t.js";')).toEqual(["a"]);
+  });
+
+  it("reads an escaped name in braces as the name it spells", () => {
+    expect(names('import { \\u0061b, c as \\u{64} } from "./t.js";')).toEqual(["ab", "d"]);
+  });
+
+  it("skips JSX that follows a statement head", () => {
+    expect(names('if (x) <p>\nimport b from "y"\n</p>;')).toEqual([]);
+  });
+
+  it("reads a type assertion in a .ts file as no JSX", () => {
+    const text = 'const n = <number>x;\nimport a from "./t.js";\nconst s = "</number>";';
+
+    expect(names(text, "/w/a.ts")).toEqual(["a"]);
+  });
+
+  it("leaves a flat answer for the outline's own shape check to reject", () => {
+    const flat = [{ name: "z", kind: VARIABLE, location: {} }] as unknown as LspDocumentSymbol[];
+
+    expect(withImportBindings('import a from "./t.js";', flat)).toEqual(flat);
   });
 });

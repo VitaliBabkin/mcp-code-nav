@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { symbolKindName } from "../clangd/outline.js";
 import type { GoExecFn } from "../gopls/go-env.js";
+import { GO_MOD } from "../gopls/module-root.js";
 import { LanguageServerUnavailableError } from "../lsp/server-config.js";
 import type { LspSessionManager } from "../lsp/session-manager.js";
 import { errorResult, successResult } from "../mcp-response.js";
@@ -345,7 +346,6 @@ async function fromOneFile(
 
 /** The module root's own build file: the document a module cannot lack, and the one a module-wide question
  *  can name without being told any file. */
-const GO_MOD = "go.mod";
 
 /**
  * A module-wide question has no file to outline, so nothing before the readiness proof would reach the

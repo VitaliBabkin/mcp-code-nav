@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LspDocumentSymbol } from "../../src/clangd/outline.js";
 import { tsgoConfig } from "../../src/lsp/server-config.js";
+import { VARIABLE } from "../../src/tsgo/import-bindings.js";
 import { sym } from "../helpers/fake-clangd.js";
 import { fakeServer, sessionOver } from "../helpers/fake-lsp.js";
 
@@ -8,7 +9,7 @@ const TSGO = tsgoConfig({ executable: "tsc", version: "7.1.0", source: "global" 
 const CONFIG = { ...TSGO, moduleSnapshot: () => new Map<string, string>() };
 // On line 1, so that an import added from line 0 sorts before it.
 const AT = { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } };
-const DECLARED = { ...sym("z", 13), range: AT, selectionRange: AT };
+const DECLARED = { ...sym("z", VARIABLE), range: AT, selectionRange: AT };
 const IMPORTING = 'import a from "./t.js";\n';
 
 function running(answer: LspDocumentSymbol[] | null, text: () => string, config = CONFIG) {

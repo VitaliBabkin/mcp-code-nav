@@ -7,7 +7,7 @@
 import type { LspDocumentSymbol } from "../clangd/outline.js";
 
 /** The LSP `SymbolKind.Variable`, the kind tsgo reports a binding under. */
-const VARIABLE = 13;
+export const VARIABLE = 13;
 
 interface Token {
   readonly kind: "word" | "string" | "punct" | "other";
@@ -17,10 +17,14 @@ interface Token {
   readonly newlineBefore: boolean;
   /** How many braces are open around the token. */
   readonly depth: number;
+  /** A `)` closing the head of a statement: what follows it starts an expression. */
+  readonly closesHead: boolean;
 }
 
-const TRIVIA = /(?:\s|\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$))+/y;
-const WORD = /[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*/uy;
+const TRIVIA = /(?:\s|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?(?:\*\/|$))+/y;
+const WORD =
+  /(?:[$_\p{ID_Start}]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[$\u200c\u200d\p{ID_Continue}]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
+const ESCAPE = /\\u(?:([\da-fA-F]{4})|\{([\da-fA-F]+)\})/g;
 const STRING = /"(?:\\[\s\S]|[^"\\\n\r])*"|'(?:\\[\s\S]|[^'\\\n\r])*'/y;
 const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n\r])*\]|[^/\\[\n\r])+\/[a-z]*/y;
 const NUMBER = /(?=\.?\d)(?:[\d.]+[eE][+-]\d|[\w.])+/y;
@@ -53,11 +57,22 @@ function endsValue(tokens: readonly Token[], index: number): boolean {
   if (token.kind === "word") return previous?.text === "." || !BEFORE_EXPRESSION.has(token.text);
   // A template chunk ending in `${` opens a substitution.
   if (token.kind !== "punct") return !(token.kind === "other" && token.text.endsWith("${"));
-  if (")]}".includes(token.text)) return true;
+  if (")]}".includes(token.text)) return !token.closesHead;
   // The postfix forms: `x!`, `i++`, `i--`.
-  if (token.text === "!") return !token.newlineBefore && endsValue(tokens, index - 1);
+  // After a `}` it is read as a negation: a block ends there far more often than an object is asserted.
+  if (token.text === "!") {
+    return !token.newlineBefore && previous?.text !== "}" && endsValue(tokens, index - 1);
+  }
   const doubled = previous?.text === token.text && previous.to === token.from;
   return (token.text === "+" || token.text === "-") && doubled && endsValue(tokens, index - 2);
+}
+
+const HEADS = new Set(["if", "while", "for", "with"]);
+
+/** Whether a `(` after `tokens` opens the head of a statement, and not a call. */
+function opensHead(tokens: readonly Token[]): boolean {
+  const word = tokens.at(-1)?.text === "await" && tokens.at(-2)?.text === "for" ? 2 : 1;
+  return HEADS.has(tokens.at(-word)?.text ?? "") && tokens.at(-word - 1)?.text !== ".";
 }
 
 function skipTrivia(text: string, at: number): number {
@@ -85,11 +100,14 @@ class Jsx {
   /** Offsets already found not to open an element, so that no `<` is tried twice. */
   private readonly failed = new Set<number>();
 
-  constructor(private readonly text: string) {}
+  constructor(
+    private readonly text: string,
+    private readonly enabled: boolean,
+  ) {}
 
   /** The offset past the element opening at `open`, or `undefined` where none is well formed. */
   elementEnd(open: number): number | undefined {
-    if (this.failed.has(open)) return undefined;
+    if (!this.enabled || this.failed.has(open)) return undefined;
     const end = this.readElement(open);
     if (end === undefined) this.failed.add(open);
     return end;
@@ -164,10 +182,14 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
   const tokens: Token[] = [];
   /** One entry per open brace: `true` where it is a template substitution. */
   const braces: boolean[] = [];
+  /** One entry per open parenthesis: `true` where it opens a statement head. */
+  const parens: boolean[] = [];
   let at = from ?? 0;
   let newlineBefore = false;
   const push = (kind: Token["kind"], value: string): void => {
     const depth = braces.length;
+    const closesHead = value === ")" && parens.pop() === true;
+    if (value === "(") parens.push(opensHead(tokens));
     tokens.push({
       kind,
       text: value,
@@ -175,6 +197,7 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
       to: at + value.length,
       newlineBefore,
       depth,
+      closesHead,
     });
     at += value.length;
     newlineBefore = false;
@@ -187,7 +210,7 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
   while (at < text.length) {
     const trivia = matchAt(TRIVIA, text, at);
     if (trivia !== undefined) {
-      newlineBefore ||= /[\n\r]/.test(trivia);
+      newlineBefore ||= /[\n\r\u2028\u2029]/.test(trivia);
       at += trivia.length;
       continue;
     }
@@ -321,10 +344,17 @@ function positionReader(text: string): (offset: number) => { line: number; chara
   };
 }
 
-export function importBindings(text: string): LspDocumentSymbol[] {
+/** The name an identifier spells, its `\u` escapes read. */
+const cooked = (name: string): string =>
+  name.replace(ESCAPE, (_, four: string | undefined, braced: string | undefined) =>
+    String.fromCodePoint(Number.parseInt(four ?? (braced as string), 16)),
+  );
+
+/** `file` decides whether `<` may open JSX: in a `.ts` file it is a type assertion or a generic. */
+export function importBindings(text: string, file = ""): LspDocumentSymbol[] {
   // No statement without the keyword, so such a file is not worth tokenizing.
   if (!text.includes("import")) return [];
-  const { tokens } = tokenize(text, new Jsx(text));
+  const { tokens } = tokenize(text, new Jsx(text, !/\.[mc]?ts$/i.test(file)));
   const statement = new Statement(tokens);
   const position = positionReader(text);
   const span = (first: number, last: number) => ({
@@ -334,7 +364,7 @@ export function importBindings(text: string): LspDocumentSymbol[] {
   return tokens.flatMap((_, index) => {
     if (!startsStatement(tokens, index)) return [];
     return statement.bindings(index).map(({ first, last, name }) => ({
-      name: (tokens[name] as Token).text,
+      name: cooked((tokens[name] as Token).text),
       kind: VARIABLE,
       range: span(first, last),
       selectionRange: span(name, name),
@@ -351,9 +381,12 @@ const nameStart = (entry: LspDocumentSymbol): string => {
 export function withImportBindings(
   text: string,
   symbols: readonly LspDocumentSymbol[],
+  file?: string,
 ): LspDocumentSymbol[] {
+  // A flat `SymbolInformation` answer is rejected by name where the outline is read.
+  if (symbols.some((entry) => (entry.range as unknown) === undefined)) return [...symbols];
   const listed = new Set(symbols.map(nameStart));
-  const missing = importBindings(text).filter((binding) => !listed.has(nameStart(binding)));
+  const missing = importBindings(text, file).filter((binding) => !listed.has(nameStart(binding)));
   if (missing.length === 0) return [...symbols];
   return [...symbols, ...missing].sort(
     (left, right) =>
