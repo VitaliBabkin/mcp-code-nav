@@ -2,7 +2,7 @@
 
 `mcp-code-nav` is a stdio MCP server that gives coding agents compiler-grade navigation (outlines, declarations,
 references, callers, implementations) for C++ (clangd, clang-query), Go (gopls) and TypeScript (the TypeScript 7 native
-server, tsgo). TypeScript, ESM, strict mode, Node 20+.
+server, tsgo). TypeScript, ESM, strict mode, Node 22+.
 
 The rules live in [PRINCIPLES.md](docs/PRINCIPLES.md) (what a change must keep) and
 [WORKFLOW.md](docs/WORKFLOW.md) (how to get it merged, the gate list, the live suite, how to report problems). Read

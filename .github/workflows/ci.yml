@@ -10,21 +10,17 @@ permissions:
 
 jobs:
   check:
-    name: Format, lint, typecheck, test (${{ matrix.os }}, node ${{ matrix.node }})
+    name: Format, lint, typecheck, test (${{ matrix.os }}, node 22)
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [22]
-        include:
-          - os: ubuntu-latest
-            node: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run format:check
@@ -45,12 +41,12 @@ jobs:
       matrix:
         include:
           - label: minimum tool versions
-            node: 20
+            node: 22
             go: "1.21.13"
             gopls: v0.15.0
             clangd: "22.1.0"
             clang-tools: 22
-            typescript: 7.0.1-rc
+            typescript: 7.0.2
           - label: latest tool versions
             node: 22
             go: stable

@@ -6,10 +6,9 @@ version. This file is the single home of the gate list, the test commands and th
 
 ## Setup
 
-Node.js 20 or newer (CI runs 20 and 22) and npm; installing, linting and testing need Node.js 20.19 or newer, because
-vite 8 requires `^20.19.0 || >=22.12.0`. Language servers are needed only for the live suite and for trying your
-change by hand; install them as the README's Requirements section describes, or point the `MCP_CODE_NAV_*` variables
-listed under Tests at existing binaries.
+Node.js 22.13 or newer (CI runs 22) and npm, because eslint 10 requires `^20.19.0 || ^22.13.0 || >=24`. Language
+servers are needed only for the live suite and for trying your change by hand; install them as the README's
+Requirements section describes, or point the `MCP_CODE_NAV_*` variables listed under Tests at existing binaries.
 
 ```sh
 git clone https://github.com/<your-account>/mcp-code-nav.git
@@ -47,13 +46,13 @@ an unrequested commit or branch has to be undone by hand.
 5. Open a pull request against `main` with that report: what changed and why, which rule in `PRINCIPLES.md` it touches
    if any, and how you checked it (which tools the live suite ran against).
 
-CI runs the four gates on Linux (Node 20 and 22) and Windows (Node 22). It also runs the live suite on Linux; that job
+CI runs the four gates on Linux and Windows (Node 22). It also runs the live suite on Linux; that job
 is advisory (`continue-on-error` in `.github/workflows/ci.yml`) and a maintainer reads its result. A pull
 request merges when the four-gate jobs are green and a maintainer has approved it.
 
 ## Gates
 
-Four gates must pass locally before a change is reported done. They supplement CI, which also covers Node 20 and
+Four gates must pass locally before a change is reported done. They supplement CI, which also covers
 Windows.
 
 | Command                | What it checks                                                                               |
