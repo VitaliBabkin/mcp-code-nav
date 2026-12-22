@@ -11,7 +11,12 @@ import { NameInput } from "./input-limits.js";
 import { resolutionNote, READ_ONLY_ANNOTATIONS } from "./shared.js";
 import { reasonOfError } from "./reason-of-error.js";
 import type { Budget } from "./budget.js";
-import { GoDeclaringFileSchema, GoSourceRootsSchema, timeBudgetSchema } from "./go-shared.js";
+import {
+  GoDeclaringFileSchema,
+  GoSourceRootsSchema,
+  timeBudgetSchema,
+  GO_DEFAULT_TIME_BUDGET_MS,
+} from "./go-shared.js";
 import {
   type GoNavigationScope,
   type ResolvedSymbol,
@@ -79,10 +84,10 @@ export const GoFindCallersInput = z.object({
   sourceRoots: GoSourceRootsSchema,
   file: GoDeclaringFileSchema,
   symbol: NameInput.describe(
-    "A function or method: exact name as declared at the top level of `file`; a method takes its receiver " +
-      "(`Concrete.Get` or `(*Concrete).Get`), and a bare `Get` means the package-level `Get`.",
+    "A function or method: exact name as declared in `file`. A method takes its receiver or interface " +
+      "(`Concrete.Get`, `(*Concrete).Get` or `Reader.Get`), and a bare `Get` means the package-level `Get`.",
   ),
-  timeBudgetMs: timeBudgetSchema(60_000),
+  timeBudgetMs: timeBudgetSchema(GO_DEFAULT_TIME_BUDGET_MS),
 });
 
 export type GoFindCallersInputType = z.infer<typeof GoFindCallersInput>;
@@ -383,8 +388,9 @@ const TOOL_DESCRIPTION =
   "Find who calls a Go function or method from gopls's call hierarchy - unlike grep, it separates calls " +
   "from mentions and same-named functions. Counts are exact even when the listing is capped. For a method " +
   "it also lists calls through an interface value, including ones another implementation serves at run " +
-  "time; calls through a func-typed variable or reflection are absent. An empty listing is a real answer, " +
-  "returned only once the module has loaded.";
+  "time; calls through a func-typed variable or reflection are absent. For an interface method it also " +
+  "lists direct calls to every implementation's method, which never go through the interface. An empty " +
+  "listing is a real answer, returned only once the module has loaded.";
 
 export function registerGoFindCallers(
   server: McpServer,

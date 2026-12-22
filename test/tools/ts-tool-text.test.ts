@@ -178,6 +178,17 @@ describe("the texts pinned verbatim", () => {
   });
 });
 
+describe("what an interface-method subject widens, stated where the caller reads it", () => {
+  it.each([
+    ["go_find_references", (server: McpServer) => registerGoFindReferences(server, sessions)],
+    ["go_find_callers", (server: McpServer) => registerGoFindCallers(server, sessions)],
+  ])("%s says that direct uses of implementations are listed", (_name, register) => {
+    expect(registeredText(register).description).toMatch(
+      /interface method .*every implementation.*never go(es)? through the interface/,
+    );
+  });
+});
+
 describe("the size of the TS text against the budget", () => {
   const ts = Object.values(TS_TOOLS).map(registeredText);
   const go = GO_TOOLS.map(registeredText);

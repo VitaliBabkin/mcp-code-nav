@@ -215,6 +215,53 @@ describe("go_find_references against a real gopls binary", () => {
   );
 
   itIfGoplsAvailable(
+    "addresses an interface method and a struct field through their type",
+    async () => {
+      const manager = freshManager();
+
+      const method = payloadOf(await ask(manager, [navRoot], storageFile, "Reader.Read"));
+      expect(method.resolved).toMatchObject({ name: "Reader.Read", kind: "method" });
+      // `Serve` calls through the interface value at `uses.go:8`.
+      expect(groupNamed(method, usesFile)?.sites.some((site) => site.line === 8)).toBe(true);
+      // `FetchDisk` calls `(*Disk).Read` directly, never through `Reader`: gopls lists it all the same.
+      expect(namedSites(method).some((site) => /uses\.go:.*FetchDisk/.test(site))).toBe(true);
+
+      const field = payloadOf(await ask(manager, [navRoot], storageFile, "Memory.data"));
+      expect(field.resolved).toMatchObject({ name: "Memory.data", kind: "field" });
+      expect(field.totalReferences).toBe(1);
+    },
+    600_000,
+  );
+
+  itIfGoplsAvailable(
+    "does not address an embedded interface, which gopls lists among an interface's children",
+    async () => {
+      const tmp = mkdtempSync(join(tmpdir(), "mcp-code-nav-goref-"));
+      const mod = join(tmp, "go-navigation");
+      cpSync(navRoot, mod, { recursive: true });
+      const file = join(mod, "embedded.go");
+      writeFileSync(
+        file,
+        "package gonav\n\ntype ReadCloser interface {\n\tReader\n\tClose() error\n}\n",
+      );
+      const manager = freshManager();
+      try {
+        const own = payloadOf(await ask(manager, [mod], file, "ReadCloser.Close"));
+        expect(own.resolved.kind).toBe("method");
+
+        const embedded = await ask(manager, [mod], file, "ReadCloser.Reader");
+        expect(resultView(embedded).structuredContent).toMatchObject({
+          reason: "symbol-not-found",
+        });
+      } finally {
+        manager.disposeAll();
+        await removeTree(tmp);
+      }
+    },
+    900_000,
+  );
+
+  itIfGoplsAvailable(
     "addresses a method whose receiver carries two type parameters",
     async () => {
       // The pointer spelling is the one gopls's outline reports for `func (c *Cache[K, V]) Get`, and

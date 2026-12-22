@@ -815,6 +815,26 @@ describe("runGoFindImplementations", () => {
     },
   );
 
+  it("answers an interface method addressed through its interface, and still refuses a struct field", async () => {
+    const h = harness();
+    h.outline(h.file, [
+      { ...symbol("Reader", 11, 3, 9), children: [symbol("Read", 6, 5)] },
+      { ...symbol("Store", 23, 11, 15), children: [symbol("items", 8, 12)] },
+    ]);
+    await h.ready();
+
+    const method = await h.run({ symbol: "Reader.Read" });
+    expect(method.isError, textOf(method)).toBeFalsy();
+    expect(recordOf(method).direction).toBe("implementers-of-interface");
+    expect(recordOf(method).resolved).toMatchObject({ name: "Reader.Read", kind: "method" });
+
+    const field = await h.run({ symbol: "Store.items" });
+    expect(field.structuredContent).toEqual({
+      reason: "symbol-kind-unsupported",
+      retryable: false,
+    });
+  });
+
   it("accepts either receiver spelling for a method, and a bare name for no method at all", async () => {
     for (const spelling of ["(Store).Save", "Store.Save"]) {
       const h = harness();

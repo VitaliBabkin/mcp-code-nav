@@ -392,6 +392,82 @@ describe("runGoFindReferences", () => {
     }
   });
 
+  /** An interface method and a concrete method of one name, with `between` listed between their owners. */
+  const membersOutline = (...between: ReturnType<typeof symbol>[]) => [
+    { ...symbol("Service", 11, 3, 9), children: [symbol("Delete", 6, 5)] },
+    ...between,
+    symbol("(*impl).Delete", 6, 20, 25),
+  ];
+
+  it("addresses an interface method and a struct field, which gopls nests under their type", async () => {
+    const h = harness();
+    h.outline(
+      h.file,
+      membersOutline({ ...symbol("Store", 23, 11, 15), children: [symbol("items", 8, 12)] }),
+    );
+    await h.ready();
+
+    const method = await h.run({ symbol: "Service.Delete" });
+    expect(method.isError, textOf(method)).toBeFalsy();
+    expect(recordOf(method).resolved).toMatchObject({
+      name: "Service.Delete",
+      kind: "method",
+      line: 6,
+    });
+    expect(requestFor(h.server, REFERENCES_METHOD)).toMatchObject({ position: { line: 5 } });
+
+    const field = await h.run({ symbol: "Store.items" });
+    expect(field.isError, textOf(field)).toBeFalsy();
+    expect(recordOf(field).resolved).toMatchObject({
+      name: "Store.items",
+      kind: "field",
+      line: 13,
+    });
+  });
+
+  it("refuses a bare member name and names the spellings that would address it", async () => {
+    const h = harness();
+    h.outline(h.file, membersOutline());
+    await h.ready();
+
+    const out = await h.run({ symbol: "Delete" });
+    expect(out.structuredContent).toEqual({ reason: "symbol-not-found", retryable: false });
+    expect(textOf(out)).toContain("(*impl).Delete");
+    expect(textOf(out)).toContain("Service.Delete");
+    expect(h.server.methods).not.toContain("textDocument/references");
+  });
+
+  it("refuses a field and a method of one spelling as ambiguous, never picking the method", async () => {
+    const h = harness();
+    // Does not compile, which is what a module looks like in the middle of an edit.
+    h.outline(h.file, [
+      { ...symbol("S", 23, 3, 9), children: [symbol("F", 8, 5)] },
+      symbol("(S).F", 6, 20, 25),
+    ]);
+    await h.ready();
+
+    const out = await h.run({ symbol: "S.F" });
+    expect(out.structuredContent).toEqual({ reason: "symbol-ambiguous", retryable: false });
+    expect(h.server.methods).not.toContain("textDocument/references");
+  });
+
+  it.each([
+    ["an embedded interface", 11, "I.J", "J"],
+    ["a child of a declaration that owns no members", 12, "I.J", "J"],
+  ])("does not address %s as a member", async (_what, ownerKind, dotted, bare) => {
+    const h = harness();
+    // gopls lists an embedded interface as a `field` child named by the embedded type.
+    h.outline(h.file, [{ ...symbol("I", ownerKind, 3, 9), children: [symbol("J", 8, 5)] }]);
+    await h.ready();
+
+    for (const asked of [dotted, bare]) {
+      const out = await h.run({ symbol: asked });
+      expect(out.structuredContent).toEqual({ reason: "symbol-not-found", retryable: false });
+    }
+    expect(textOf(await h.run({ symbol: bare }))).not.toContain("Name one of these");
+    expect(h.server.methods).not.toContain("textDocument/references");
+  });
+
   it("two generic types sharing a method name are not one declaration", async () => {
     const h = harness();
     // A receiver read that stopped at the last whitespace token would key both of these `V].Get`, making

@@ -10,7 +10,12 @@ import { errorResult, successResult } from "../mcp-response.js";
 import { escapesRoot, pathKey } from "../paths/path-containment.js";
 import type { ResolvedPath } from "../paths/resolve-safe-path.js";
 import { withinBudget } from "./budget.js";
-import { GoSourceRootsSchema, resolveGoAnchor, timeBudgetSchema } from "./go-shared.js";
+import {
+  GoSourceRootsSchema,
+  resolveGoAnchor,
+  timeBudgetSchema,
+  GO_DEFAULT_TIME_BUDGET_MS,
+} from "./go-shared.js";
 import {
   containerOf,
   declarationKey,
@@ -25,6 +30,7 @@ import {
   type GoSymbolLookup,
   type GoVisibility,
   matchDeclarations,
+  memberSpellingsText,
   methodMember,
   methodParts,
   openGoModule,
@@ -83,10 +89,10 @@ export const GoFindSymbolInput = z.object({
   ),
   anchor: PathInput.describe(
     "Where to search: absolute, or relative - it must exist under exactly one sourceRoots entry. A FILE " +
-      "searches only its top-level declarations; a DIRECTORY searches the whole module through gopls's " +
-      "index of loaded packages. The module is the path's nearest go.mod.",
+      "searches only its top-level declarations and the members of its types; a DIRECTORY searches the " +
+      "whole module through gopls's index of loaded packages. The module is the path's nearest go.mod.",
   ),
-  timeBudgetMs: timeBudgetSchema(60_000),
+  timeBudgetMs: timeBudgetSchema(GO_DEFAULT_TIME_BUDGET_MS),
 });
 
 export type GoFindSymbolInputType = z.infer<typeof GoFindSymbolInput>;
@@ -106,7 +112,7 @@ function searchedWhere(
   moduleRoot: string,
 ): string {
   return lookup === "document-symbol" && file !== undefined
-    ? `the top-level declarations of "${file}"`
+    ? `the top-level declarations and type members of "${file}"`
     : `the whole module "${moduleRoot}" through gopls's symbol index`;
 }
 
@@ -116,10 +122,14 @@ function noMatchText(
   file: string | undefined,
   moduleRoot: string,
 ): string {
+  const members =
+    lookup === "document-symbol"
+      ? " `Type.Member` names an interface method or a struct field."
+      : "";
   return (
     `${TOOL} failed: no declaration named "${symbol}" was found in ${searchedWhere(lookup, file, moduleRoot)}. ` +
     "The match is exact, not fuzzy: `(Concrete).Method` and `Concrete.Method` name a method, a bare name " +
-    "names the package-level declaration of that word, and nothing outside this one module is searched. " +
+    `names the package-level declaration of that word, and nothing outside this one module is searched.${members} ` +
     "A name gopls spells differently, or one declared in another module or the standard library, is not an " +
     "answer this call can give."
   );
@@ -335,7 +345,9 @@ async function fromOneFile(
   if (matched.length === 0) {
     return {
       ok: false,
-      error: noMatchText(symbol, "document-symbol", file, moduleRoot),
+      error:
+        noMatchText(symbol, "document-symbol", file, moduleRoot) +
+        memberSpellingsText(outline.value, symbol, file),
       reason: "symbol-not-found",
     };
   }

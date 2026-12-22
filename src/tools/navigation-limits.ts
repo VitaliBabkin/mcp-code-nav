@@ -16,7 +16,10 @@ export type NavigationLimit =
   | "one-port"
   | "osarch-excluded-files"
   | "exported-symbol-importers-invisible"
-  /** A method's listing spans the interface method it satisfies, never a sibling implementation's. */
+  /**
+   * A method's listing spans the interface method it satisfies, never a sibling implementation's. A Go
+   * interface method's own listing is wider: it holds direct uses of every implementation's method too.
+   */
   | "corresponding-interface-methods-included"
   | "indirect-dispatch-not-resolved"
   /**

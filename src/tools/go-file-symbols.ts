@@ -5,16 +5,18 @@ import type { LspSessionManager } from "../lsp/session-manager.js";
 import { errorResult, successResult } from "../mcp-response.js";
 import type { ResolvedPath } from "../paths/resolve-safe-path.js";
 import { withinBudget } from "./budget.js";
-import { GoSourceRootsSchema, resolveGoTarget, timeBudgetSchema } from "./go-shared.js";
+import {
+  GoSourceRootsSchema,
+  resolveGoTarget,
+  timeBudgetSchema,
+  GO_DEFAULT_TIME_BUDGET_MS,
+} from "./go-shared.js";
 import { PathInput } from "./input-limits.js";
 import { resolutionNote, READ_ONLY_ANNOTATIONS } from "./shared.js";
 import { reasonOfError } from "./reason-of-error.js";
 import { messageOf } from "../error-message.js";
 
 const TOOL = "go_file_symbols";
-
-/** The first call against a module waits for gopls's whole package load, so the wait needs a ceiling. */
-const DEFAULT_TIME_BUDGET_MS = 60_000;
 
 export const GoFileSymbolsInput = z.object({
   sourceRoots: GoSourceRootsSchema,
@@ -31,7 +33,7 @@ export const GoFileSymbolsInput = z.object({
       "0: top-level declarations only. 1 (default): also their immediate children - methods, struct fields, " +
         "interface methods.",
     ),
-  timeBudgetMs: timeBudgetSchema(DEFAULT_TIME_BUDGET_MS),
+  timeBudgetMs: timeBudgetSchema(GO_DEFAULT_TIME_BUDGET_MS),
 });
 
 export type GoFileSymbolsInputType = z.infer<typeof GoFileSymbolsInput>;

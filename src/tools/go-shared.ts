@@ -42,6 +42,12 @@ export const GoDeclaringFileSchema = PathInput.describe(
     "entry. Only its module, the nearest go.mod, is searched.",
 );
 
+/**
+ * Twice the other tools' default: a cold gopls load of a large module often takes longer than a minute, and a
+ * child is cold again after every idle retirement.
+ */
+export const GO_DEFAULT_TIME_BUDGET_MS = 120_000;
+
 /** The one `timeBudgetMs` field every Go tool carries, so no tool adds its own account of what it bounds. */
 export function timeBudgetSchema(defaultMs: number) {
   return z

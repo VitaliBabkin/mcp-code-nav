@@ -166,25 +166,85 @@ function candidateLine(symbol: LspDocumentSymbol, file: string): string {
   return candidateText(symbol.name, symbolKindName(symbol.kind), file, symbol.range.start.line + 1);
 }
 
+/** The kinds whose members gopls nests under them in an outline instead of listing at top level. */
+const MEMBER_OWNERS = new Set(["interface", "struct"]);
+
+/** The `Type.member` spelling, which `methodParts` reads back. */
+function memberSpelling(type: string, member: string): string {
+  return `${type}.${member}`;
+}
+
 /**
- * `symbol` is matched against TOP-LEVEL entries only, gopls reports methods at top
- * level under their receiver spelling, and children are not searched. Ambiguity is never resolved by picking.
+ * gopls also lists an interface's embedded types as its children, named and selected at the type's own name, so
+ * a query there would answer for that type: of an interface's children only its methods are members.
  */
+function isMember(owner: LspDocumentSymbol, child: LspDocumentSymbol): boolean {
+  return symbolKindName(owner.kind) !== "interface" || symbolKindName(child.kind) === "method";
+}
+
+/** The interface methods and struct fields of the outline whose `Type.member` spelling `wanted` accepts. */
+function typeMembers(
+  outline: readonly LspDocumentSymbol[],
+  wanted: (spelling: string) => boolean,
+): LspDocumentSymbol[] {
+  return outline
+    .filter((owner) => MEMBER_OWNERS.has(symbolKindName(owner.kind)))
+    .flatMap((owner) =>
+      (owner.children ?? []).flatMap((child) => {
+        const name = memberSpelling(owner.name, child.name);
+        return isMember(owner, child) && wanted(name) ? [{ ...child, name }] : [];
+      }),
+    );
+}
+
+/**
+ * The entries `symbol` names: top-level ones (gopls reports a concrete method there, under its receiver
+ * spelling) and, for a `Type.member` spelling, interface methods and struct fields. Both sets, because code in
+ * the middle of an edit can declare a field and a method of one name.
+ */
+function declarationsNamed(
+  outline: readonly LspDocumentSymbol[],
+  symbol: string,
+): LspDocumentSymbol[] {
+  const wanted = declarationKey(symbol);
+  const named = (name: string): boolean => declarationKey(name) === wanted;
+  const topLevel = outline.filter((entry) => named(entry.name));
+  if (methodParts(symbol) === undefined) return topLevel;
+  return [...topLevel, ...typeMembers(outline, named)];
+}
+
+/** What a refused bare name could have meant: the methods and fields of this file that end in it. */
+export function memberSpellingsText(
+  outline: readonly LspDocumentSymbol[],
+  symbol: string,
+  file: string,
+): string {
+  if (methodParts(symbol) !== undefined) return "";
+  const endsInSymbol = (name: string): boolean => methodMember(name) === symbol;
+  const candidates = [
+    ...outline.filter((entry) => endsInSymbol(entry.name)),
+    ...typeMembers(outline, endsInSymbol),
+  ];
+  if (candidates.length === 0) return "";
+  return ` Name one of these:\n${candidates.map((entry) => candidateLine(entry, file)).join("\n")}`;
+}
+
+/** Ambiguity is never resolved by picking. */
 function pickTarget(
   tool: string,
   outline: readonly LspDocumentSymbol[],
   symbol: string,
   file: string,
 ): Step<Target> {
-  const wanted = declarationKey(symbol);
-  const matches = outline.filter((entry) => declarationKey(entry.name) === wanted);
+  const matches = declarationsNamed(outline, symbol);
   if (matches.length === 0) {
     return {
       ok: false,
       error:
-        `${tool} failed: no top-level declaration named "${symbol}" in "${file}". Only a file's own top-level ` +
-        "declarations are searched, and a method is named with its receiver - `(Concrete).Method` or " +
-        "`Concrete.Method` - not by its bare name.",
+        `${tool} failed: no top-level declaration named "${symbol}" in "${file}". A file's own top-level ` +
+        "declarations and the members of its interfaces and structs are searched; a method or field is " +
+        "named with its type - `Type.Member` or `(*Type).Method` - not by its bare name." +
+        memberSpellingsText(outline, symbol, file),
       reason: "symbol-not-found",
     };
   }
@@ -466,7 +526,7 @@ export async function openGoQuery<G>(
   sessions: LspSessionManager,
   input: { sourceRoots: string[]; file: string; symbol: string; timeBudgetMs: number },
   deps: { readonly exec?: GoExecFn },
-  gate: (symbol: LspDocumentSymbol) => Step<G>,
+  gate: (symbol: LspDocumentSymbol, isTypeMember: boolean) => Step<G>,
   onResolved: (resolution: ResolvedPath) => void,
 ): Promise<Step<GoQuery<G>>> {
   const target = resolveGoTarget(tool, sessions, input);
@@ -478,7 +538,8 @@ export async function openGoQuery<G>(
   if (!outline.ok) return outline;
   const picked = pickTarget(tool, outline.value, input.symbol, file);
   if (!picked.ok) return picked;
-  const gated = gate(picked.value.symbol);
+  // A type member is a renamed copy of an outline child, so it is none of the top-level entries.
+  const gated = gate(picked.value.symbol, !outline.value.includes(picked.value.symbol));
   if (!gated.ok) return gated;
   const ready = await proveWorkspaceReady(tool, opened.value, input.symbol);
   if (!ready.ok) return ready;
@@ -593,10 +654,9 @@ function selectionStart(symbol: LspDocumentSymbol): Position | null {
 }
 
 /**
- * The addressing rule with the ambiguity refusal removed: every TOP-LEVEL entry whose declaration
- * key is the caller's `symbol`, under the same receiver spelling `pickTarget` matches, but kept as several
- * rows rather than refused. The questions differ: "what declares this name" is answered by the complete
- * set, so listing it guesses nothing, while a type-aware query about one of them has to pick.
+ * The addressing rule with the ambiguity refusal removed: every entry `pickTarget` would match, kept as
+ * several rows rather than refused. The questions differ: "what declares this name" is answered by the
+ * complete set, so listing it guesses nothing, while a type-aware query about one of them has to pick.
  */
 export function matchDeclarations(
   symbol: string,
@@ -604,19 +664,16 @@ export function matchDeclarations(
   file: string,
   moduleRoot: string,
 ): DeclarationSource[] {
-  const wanted = declarationKey(symbol);
   const container = containerOf(file, moduleRoot);
-  return outline
-    .filter((entry) => declarationKey(entry.name) === wanted)
-    .map((entry) => ({
-      name: entry.name,
-      kind: symbolKindName(entry.kind),
-      file,
-      line: entry.range.start.line + 1,
-      container,
-      position: selectionStart(entry),
-      external: false,
-    }));
+  return declarationsNamed(outline, symbol).map((entry) => ({
+    name: entry.name,
+    kind: symbolKindName(entry.kind),
+    file,
+    line: entry.range.start.line + 1,
+    container,
+    position: selectionStart(entry),
+    external: false,
+  }));
 }
 
 /**
