@@ -159,6 +159,20 @@ describe("go_find_implementations against a real gopls binary", () => {
   );
 
   itIfGoplsAvailable(
+    "returns the implementing methods of an interface method addressed through its interface",
+    async () => {
+      const navRoot = join(fixtures, "go-navigation");
+      const file = join(navRoot, "storage.go");
+      const payload = payloadOf(await ask(freshManager(), [navRoot], file, "Reader.Read"));
+
+      expect(payload.direction).toBe("implementers-of-interface");
+      expect(payload.resolved).toMatchObject({ name: "Reader.Read", kind: "method" });
+      expect(namedRows(payload)).toEqual(["(*Disk).Read", "(*Memory).Read"]);
+    },
+    300_000,
+  );
+
+  itIfGoplsAvailable(
     "reports the go.work it stands outside of, and answers for one module anyway",
     async () => {
       // `SiblingSink` satisfies `Storage` structurally without importing it, so a gopls that used the

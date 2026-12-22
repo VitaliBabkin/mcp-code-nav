@@ -262,7 +262,9 @@ describe("go_find_symbol against a real gopls binary", () => {
         reason: "symbol-not-found",
         retryable: false,
       });
-      expect(textOf(absent)).toContain("was found in the top-level declarations of");
+      expect(textOf(absent)).toContain(
+        "was found in the top-level declarations and type members of",
+      );
       expect(textOf(absent)).toContain("The match is exact, not fuzzy");
 
       // The name is in the module, so the directory anchor answers it: the file answer's boundary was the
@@ -272,6 +274,20 @@ describe("go_find_symbol against a real gopls binary", () => {
       expect(inside).toHaveLength(1);
       expect(inside[0]).toMatchObject({ name: "Trim", container: "." });
       expect(samePath(String(inside[0]?.file), usesFile)).toBe(true);
+    },
+    600_000,
+  );
+
+  itIfGoplsAvailable(
+    "finds an interface method and a struct field in a file under the names gopls gives its children",
+    async () => {
+      const manager = freshManager();
+
+      const method = rowsOf(await ask(manager, "Reader.Read", storageFile), "Reader.Read");
+      expect(method).toMatchObject([{ name: "Reader.Read", kind: "method" }]);
+
+      const field = rowsOf(await ask(manager, "Memory.data", storageFile), "Memory.data");
+      expect(field).toMatchObject([{ name: "Memory.data", kind: "field" }]);
     },
     600_000,
   );

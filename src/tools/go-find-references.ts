@@ -11,7 +11,12 @@ import { NameInput } from "./input-limits.js";
 import { resolutionNote, READ_ONLY_ANNOTATIONS } from "./shared.js";
 import { reasonOfError } from "./reason-of-error.js";
 import type { Budget } from "./budget.js";
-import { GoDeclaringFileSchema, GoSourceRootsSchema, timeBudgetSchema } from "./go-shared.js";
+import {
+  GoDeclaringFileSchema,
+  GoSourceRootsSchema,
+  timeBudgetSchema,
+  GO_DEFAULT_TIME_BUDGET_MS,
+} from "./go-shared.js";
 import {
   environmentText,
   freshnessText,
@@ -70,14 +75,14 @@ export const GoFindReferencesInput = z.object({
   sourceRoots: GoSourceRootsSchema,
   file: GoDeclaringFileSchema,
   symbol: NameInput.describe(
-    "Exact name as declared at the top level of `file`; a method takes its receiver (`Concrete.Get` or " +
-      "`(*Concrete).Get`), and a bare `Get` means the package-level `Get`.",
+    "Exact name as declared in `file`: a top-level name, or `Type.Member` for a method (also " +
+      "`(*Concrete).Get`), an interface method or a struct field. A bare `Get` means the package-level `Get`.",
   ),
   includeDeclaration: z
     .boolean()
     .default(false)
     .describe("Also count and list the symbol's own declaration. Default false."),
-  timeBudgetMs: timeBudgetSchema(60_000),
+  timeBudgetMs: timeBudgetSchema(GO_DEFAULT_TIME_BUDGET_MS),
 });
 
 export type GoFindReferencesInputType = z.infer<typeof GoFindReferencesInput>;
@@ -273,6 +278,8 @@ const TOOL_DESCRIPTION =
   "Find every use of a Go symbol from gopls's type checker - unlike grep, it tells real uses from " +
   "comments, strings and same-named identifiers. Counts are exact even when the listing is capped. For a " +
   "method it also lists uses of the interface method it satisfies, so it over-reports rather than miss one. " +
+  "For an interface method it also lists uses of every implementation's method, including direct calls that " +
+  "never go through the interface. " +
   "An empty listing is a real answer, returned only once the module has loaded.";
 
 export function registerGoFindReferences(

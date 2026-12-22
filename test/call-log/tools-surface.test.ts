@@ -487,6 +487,7 @@ const LIMITS = {
   listMaxItems: 256,
   timeBudgetMaxMs: 600_000,
   timeBudgetDefaultMs: 60_000,
+  goTimeBudgetDefaultMs: 120_000,
   depthMax: 1,
 } as const;
 
@@ -546,6 +547,12 @@ const DECLARING_FILE_WITH_DECLARATION: ToolContract = {
   properties: { ...DECLARING_FILE.properties, includeDeclaration: INCLUDE_DECLARATION },
 };
 
+/** The same contract with the Go tools' own time budget default. */
+function forGo({ required, properties }: ToolContract): ToolContract {
+  const timeBudgetMs = { ...TIME_BUDGET, default: LIMITS.goTimeBudgetDefaultMs };
+  return { required, properties: { ...properties, timeBudgetMs } };
+}
+
 const TOOL_CONTRACTS: Readonly<Record<string, ToolContract>> = {
   cpp_file_symbols: {
     required: ["projectRoot", "file"],
@@ -565,11 +572,11 @@ const TOOL_CONTRACTS: Readonly<Record<string, ToolContract>> = {
       timeBudgetMs: { type: "integer", exclusiveMinimum: 0, maximum: LIMITS.timeBudgetMaxMs },
     },
   },
-  go_file_symbols: OUTLINE,
-  go_find_implementations: DECLARING_FILE,
-  go_find_callers: DECLARING_FILE,
-  go_find_references: DECLARING_FILE_WITH_DECLARATION,
-  go_find_symbol: ANCHORED,
+  go_file_symbols: forGo(OUTLINE),
+  go_find_implementations: forGo(DECLARING_FILE),
+  go_find_callers: forGo(DECLARING_FILE),
+  go_find_references: forGo(DECLARING_FILE_WITH_DECLARATION),
+  go_find_symbol: forGo(ANCHORED),
   ts_file_symbols: OUTLINE,
   ts_find_implementations: DECLARING_FILE,
   ts_find_callers: DECLARING_FILE,

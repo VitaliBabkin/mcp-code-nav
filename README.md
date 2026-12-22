@@ -244,6 +244,15 @@ database made in Docker, WSL or on another OS names paths this host cannot open:
 and the clangd tools degrade, so use grep for that project. Without a valid database `cpp_file_symbols` still answers
 from a default-flags parse and says so; the other C++ tools refuse.
 
+**Naming a Go symbol.** A `symbol` is a top-level name, or `Type.Member` for a method (`Store.Get` or
+`(*Store).Get`), an interface method or a struct field. A bare member name is refused, and the refusal lists the
+spellings the file offers. `go_find_implementations` takes an interface, a named type or an interface method.
+References to and callers of an interface method include direct uses of every implementation's method, even those
+that never go through the interface.
+
+**Go time budget.** A Go tool waits up to 120 seconds by default (`timeBudgetMs`), because the first call on a large
+module also waits for gopls to load it. The TypeScript tools default to 60 seconds.
+
 **Reading `scope`.** Every answer states what it could not see. Check it before trusting an empty or short result:
 
 - TypeScript: files that no `tsconfig` project includes (often tests) are not searched. When

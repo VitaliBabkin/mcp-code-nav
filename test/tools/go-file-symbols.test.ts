@@ -59,10 +59,10 @@ describe("go_file_symbols input schema", () => {
     );
   });
 
-  it("defaults depth to 1 and timeBudgetMs to 60000, and refuses a budget past the ceiling", () => {
+  it("defaults depth to 1 and timeBudgetMs to 120000, and refuses a budget past the ceiling", () => {
     const parsed = GoFileSymbolsInput.parse({ sourceRoots: ["/repo"], file: "a.go" });
     expect(parsed.depth).toBe(1);
-    expect(parsed.timeBudgetMs).toBe(60_000);
+    expect(parsed.timeBudgetMs).toBe(120_000);
     const overCeiling = GoFileSymbolsInput.safeParse({
       sourceRoots: ["/repo"],
       file: "a.go",

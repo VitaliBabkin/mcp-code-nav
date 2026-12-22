@@ -157,6 +157,19 @@ describe("go_find_callers against a real gopls binary", () => {
   );
 
   itIfGoplsAvailable(
+    "answers the callers of an interface method addressed through its interface",
+    async () => {
+      const payload = payloadOf(await ask(freshManager(), [navRoot], storageFile, "Reader.Read"));
+
+      expect(payload.resolved).toMatchObject({ name: "Reader.Read", kind: "method" });
+      // `Serve` is the one call through the interface value; `Fetch` and `FetchDisk` call an implementation
+      // directly, and gopls lists them too.
+      expect(callerNames(payload)).toEqual(expect.arrayContaining(["Serve", "Fetch", "FetchDisk"]));
+    },
+    600_000,
+  );
+
+  itIfGoplsAvailable(
     "refuses a kind that is never called, naming it with the right article",
     async () => {
       const manager = freshManager();

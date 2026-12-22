@@ -11,7 +11,12 @@ import { NameInput } from "./input-limits.js";
 import { resolutionNote, READ_ONLY_ANNOTATIONS } from "./shared.js";
 import { reasonOfError } from "./reason-of-error.js";
 import type { Budget } from "./budget.js";
-import { GoDeclaringFileSchema, GoSourceRootsSchema, timeBudgetSchema } from "./go-shared.js";
+import {
+  GoDeclaringFileSchema,
+  GoSourceRootsSchema,
+  timeBudgetSchema,
+  GO_DEFAULT_TIME_BUDGET_MS,
+} from "./go-shared.js";
 import {
   environmentScope,
   environmentText,
@@ -50,9 +55,10 @@ export const GoFindImplementationsInput = z.object({
   sourceRoots: GoSourceRootsSchema,
   file: GoDeclaringFileSchema,
   symbol: NameInput.describe(
-    "An interface or named type: exact name as declared at the top level of `file`.",
+    "An interface or named type (exact name as declared at the top level of `file`), or an interface " +
+      "method as `Type.Method`.",
   ),
-  timeBudgetMs: timeBudgetSchema(60_000),
+  timeBudgetMs: timeBudgetSchema(GO_DEFAULT_TIME_BUDGET_MS),
 });
 
 export type GoFindImplementationsInputType = z.infer<typeof GoFindImplementationsInput>;
@@ -70,9 +76,14 @@ export interface GoFindImplementationsDeps {
  * is symmetric in gopls, so the direction is a property of the resolved kind and is echoed rather than
  * chosen; a kind with no defined direction is an error naming it, never a guess.
  */
-function directionFor(symbol: LspDocumentSymbol): Step<GoImplementationDirection> {
+function directionFor(
+  symbol: LspDocumentSymbol,
+  isTypeMember: boolean,
+): Step<GoImplementationDirection> {
   const kind = symbolKindName(symbol.kind);
-  if (kind === "interface") return { ok: true, value: "implementers-of-interface" };
+  // The only method that is a type member is an interface's own: gopls lists concrete ones at top level.
+  if (kind === "interface" || (kind === "method" && isTypeMember))
+    return { ok: true, value: "implementers-of-interface" };
   if (kind === "struct" || kind === "class")
     return { ok: true, value: "interfaces-implemented-by-type" };
   if (kind === "function") {
@@ -89,7 +100,7 @@ function directionFor(symbol: LspDocumentSymbol): Step<GoImplementationDirection
     ok: false,
     error:
       `${TOOL} failed: "${symbol.name}" is ${withArticle(kind)}, and only named types and interfaces have a direction ` +
-      "to ask about.",
+      "to ask about; of the methods, only an interface's own (`Type.Method`) does.",
     reason: "symbol-kind-unsupported",
   };
 }
@@ -215,8 +226,8 @@ export function registerGoFindImplementations(
     {
       title: "Find Go interface implementations",
       description:
-        "Find the types implementing a Go interface, or the interfaces a named Go type implements, from " +
-        "gopls's type checker - Go satisfies interfaces implicitly, so grep has nothing to key on. The " +
+        "Find the types implementing a Go interface (or the methods implementing one of its methods), or " +
+        "the interfaces a named Go type implements, from gopls's type checker - Go satisfies interfaces implicitly, so grep has nothing to key on. The " +
         "direction follows from what `symbol` names and is echoed as `direction`.",
       inputSchema: GoFindImplementationsInput.shape,
       annotations: READ_ONLY_ANNOTATIONS,

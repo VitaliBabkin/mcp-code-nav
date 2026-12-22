@@ -203,7 +203,7 @@ describe("runGoFindSymbol", () => {
       },
     });
     expect(textOf(out)).toContain(
-      'Declarations named "Storage" (exact match) in the top-level declarations of',
+      'Declarations named "Storage" (exact match) in the top-level declarations and type members of',
     );
     expect(textOf(out)).toContain("1 declaration(s)");
     expect(textOf(out)).toContain("limits: one-module, one-file, one-port");
@@ -717,12 +717,60 @@ describe("runGoFindSymbol", () => {
     expect(out.isError).toBe(true);
     expect(out.structuredContent).toEqual({ reason: "symbol-not-found", retryable: false });
     expect(textOf(out)).toContain(
-      `no declaration named "Absent" was found in the top-level declarations of "${h.file}"`,
+      `no declaration named "Absent" was found in the top-level declarations and type members of "${h.file}"`,
     );
     expect(textOf(out)).toContain("The match is exact, not fuzzy");
     // A name with no answer here never spent the readiness wait, let alone a search or a hover.
     expect(h.server.methods).not.toContain(SYMBOL_METHOD);
     expect(h.server.methods).not.toContain(HOVER_METHOD);
+  });
+
+  it("finds an interface method and a struct field in a file, addressed through their type", async () => {
+    const h = harness();
+    h.outline(h.file, [
+      { ...symbol("Reader", 11, 3, 9), children: [symbol("Read", 6, 5)] },
+      { ...symbol("Store", 23, 11, 15), children: [symbol("items", 8, 12)] },
+    ]);
+    await h.ready();
+
+    const method = await h.run({ symbol: "Reader.Read" });
+    expect(method.isError, textOf(method)).toBeFalsy();
+    expect(rowsOf(method, "Reader.Read")).toMatchObject([
+      { name: "Reader.Read", kind: "method", line: 6 },
+    ]);
+
+    const field = await h.run({ symbol: "Store.items" });
+    expect(field.isError, textOf(field)).toBeFalsy();
+    expect(rowsOf(field, "Store.items")).toMatchObject([
+      { name: "Store.items", kind: "field", line: 13 },
+    ]);
+  });
+
+  it("lists the spellings a file offers when a bare member name finds nothing there", async () => {
+    const h = harness();
+    h.outline(h.file, [
+      { ...symbol("Service", 11, 3, 9), children: [symbol("Delete", 6, 5)] },
+      symbol("(*impl).Delete", 6, 20, 25),
+    ]);
+    await h.ready();
+
+    const out = await h.run({ symbol: "Delete" });
+    expect(out.structuredContent).toEqual({ reason: "symbol-not-found", retryable: false });
+    expect(textOf(out)).toContain("Service.Delete");
+    expect(textOf(out)).toContain("(*impl).Delete");
+  });
+
+  it("lists a field and a method of one spelling as two rows", async () => {
+    const h = harness();
+    h.outline(h.file, [
+      { ...symbol("S", 23, 3, 9), children: [symbol("F", 8, 5)] },
+      symbol("(S).F", 6, 20, 25),
+    ]);
+    await h.ready();
+
+    const out = await h.run({ symbol: "S.F" });
+    expect(out.isError, textOf(out)).toBeFalsy();
+    expect(recordOf(out).declarations).toHaveLength(2);
   });
 
   it("fails when the anchor does not exist, before starting a child", async () => {
