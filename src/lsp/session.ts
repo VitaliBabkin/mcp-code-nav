@@ -213,10 +213,12 @@ export class LspSession {
     reopenHeld: boolean,
   ): Promise<() => Promise<void>> {
     const held = this.openInProcess.has(pathKey(file));
+    // A held document that had a stamp gets one again, or its staleness would never be checked after a re-open.
+    const stamped = this.openedStamps.has(pathKey(file));
     // Both are queued before either is awaited: a holder releasing between them would find nothing to close,
     // and the re-opened document would then have no owner.
     const closed = held && reopenHeld ? this.closeOpenFile(proc, file) : undefined;
-    const opened = !held || reopenHeld ? this.openDocument(proc, file, false) : undefined;
+    const opened = !held || reopenHeld ? this.openDocument(proc, file, stamped) : undefined;
     await Promise.all([closed, opened]);
     return async () => {
       if (!held) await this.closeOpenFile(proc, file);
@@ -363,7 +365,10 @@ export class LspSession {
    */
   private discardProcess(proc: LspProcess): void {
     this.discarded.add(proc);
-    if (this.process === proc) this.process = undefined;
+    if (this.process === proc) {
+      this.process = undefined;
+      this.sentText.clear();
+    }
     this.abandonReadiness(true);
     proc.kill();
   }
@@ -593,7 +598,7 @@ export class LspSession {
     if (this.openInProcess.has(key)) {
       // Held by a transient read that is still running: this caller asked for the file by name, so the
       // opened-file search must still see it after that read lets go.
-      this.everOpenedFiles.add(file);
+      if (this.process === proc) this.everOpenedFiles.add(file);
       return;
     }
     await this.openDocument(proc, file, true);
@@ -811,9 +816,9 @@ export class LspSession {
     if (complete === undefined) return (await ask()) ?? null;
     // Taken in the turn that queues the request: it is the buffer the server answers from. Nothing held means
     // the server reads the disk itself.
-    const sent = this.sentText.get(pathKey(file));
+    const sent = this.sentText.get(pathKey(file)) ?? this.readFile(file);
     const symbols = (await ask()) ?? null;
-    const completed = complete(sent ?? this.readFile(file), symbols ?? []);
+    const completed = complete(sent, symbols ?? [], file);
     // A null outline stays null unless the text adds an entry to it.
     return symbols === null && completed.length === 0 ? null : completed;
   }

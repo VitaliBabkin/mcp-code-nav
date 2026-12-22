@@ -100,8 +100,8 @@ export interface ModuleFreshnessDeps extends FileChangePush {
  * child, the documents and the allow-list; this owns the walk, the diff and what is pushed.
  *
  * Two rules the server's behaviour sets:
- * - One `workspace/didChangeWatchedFiles` carrying every created, changed and deleted path is applied
- *   before the next request, so no document has to be opened to deliver a change. A file the client
+ * - One `workspace/didChangeWatchedFiles` carries every created, changed and deleted path. The server may
+ *   debounce it, so a change barrier (`applyPushed`) follows before the next request. A file the client
  *   holds a buffer for is closed first, because that buffer would otherwise shadow the disk.
  * - The baseline a check compares against is taken before the child starts, because the child reads the
  *   disk as it is at that moment; a live child with no baseline is unprovable, not unaffected.

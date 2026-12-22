@@ -16,7 +16,7 @@ export type ModuleRootOutcome =
     }
   | { readonly kind: "not-in-module"; readonly searchedFrom: string };
 
-const GO_MOD = "go.mod";
+export const GO_MOD = "go.mod";
 const GO_WORK = "go.work";
 
 /**

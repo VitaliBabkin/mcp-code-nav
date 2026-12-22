@@ -160,6 +160,7 @@ export interface SessionOverOptions {
   config?: LanguageServerConfig;
   readFile?: (path: string) => string;
   sleep?: (ms: number) => Promise<void>;
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -175,5 +176,6 @@ export function sessionOver(server: FakeServer, options: SessionOverOptions = {}
     spawn: () => server.process,
     readFile: options.readFile ?? (() => "package main\n"),
     sleep: options.sleep ?? (async () => {}),
+    requestTimeoutMs: options.requestTimeoutMs,
   });
 }
