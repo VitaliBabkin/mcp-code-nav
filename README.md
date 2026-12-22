@@ -30,7 +30,7 @@ your sources.
 
 ## Quick start
 
-**Or download a prebuilt release.** Nothing to clone or build: Node.js 20 or newer is the only requirement besides the
+**Or download a prebuilt release.** Nothing to clone or build: Node.js 22 or newer is the only requirement besides the
 language servers you use (see [Requirements](#requirements)).
 
 1. Download `mcp-code-nav.js` from the [Releases page](https://github.com/VitaliBabkin/mcp-code-nav/releases), together
@@ -48,7 +48,7 @@ language servers you use (see [Requirements](#requirements)).
 
 To build from source instead (the path for contributors):
 
-1. Check Node: `node --version` must print 20 or newer.
+1. Check Node: `node --version` must print 22 or newer.
 2. Install the language server for each language you want, at least the minimum in the [Requirements](#requirements)
    table. All are optional; install only the ones you use.
 3. Clone and build (details in [Install and build from a clone](#install-and-build-from-a-clone)):
@@ -104,19 +104,21 @@ missing, the result is an error that says how to install it. See [Using it](#usi
 
 ## Requirements
 
-- Node.js 20 or newer.
+- Node.js 22 or newer.
 - The language servers for the languages you want. Each is optional; a tool whose server is missing returns an error that
   says how to install it. The versions below are what the live suite (`npm run test:live`, see
-  [WORKFLOW.md](docs/WORKFLOW.md)) passes against on Linux: the minimum is the oldest release the suite passes on, and
-  one release below it fails. The server does not check these versions at run time, so an older tool is used as it is.
+  [WORKFLOW.md](docs/WORKFLOW.md)) passes against on Linux. For `clangd`, `clang-query` and `gopls` the minimum is the
+  oldest release the suite passes on, and one release below it fails; the Node.js and TypeScript minimums are the oldest
+  supported releases, not test failures. The server does not check these versions at run time, so an older tool is used
+  as it is.
 
 | Tool                       | Minimum                   | Tested with                                                    |
 | -------------------------- | ------------------------- | -------------------------------------------------------------- |
-| Node.js                    | 20                        | 20.20.2, 22                                                    |
+| Node.js                    | 22                        | 22                                                             |
 | `clangd`                   | 22.1.0                    | 22.1.0, 23.1.0                                                 |
 | `clang-query`              | 22                        | 22.1.2, 22.1.3, 22.1.8                                         |
 | `gopls`                    | v0.15.0 (with Go 1.21)    | v0.15.0 with Go 1.21.13, v0.23.0 with Go 1.27.2                |
-| TypeScript 7 native server | `typescript@7.0.1-rc`     | 7.0.1-rc, 7.0.2                                                |
+| TypeScript 7 native server | `typescript@7.0.2`        | 7.0.2, 7.1.2                                                   |
 
 Why `clangd` 22: older releases (18 to 21 were run) differ from 22 in two things this server relies on. A call-hierarchy
 query on an override does not list the call sites written against the base declaration, and the index directory has no
