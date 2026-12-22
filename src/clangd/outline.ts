@@ -1,3 +1,6 @@
+/** The LSP `SymbolKind.Variable`, the number the table below names "variable". */
+export const VARIABLE_KIND = 13;
+
 /** LSP `SymbolKind` numeric values (LSP spec 3.17), mapped to lowercase names used in this server's output. */
 const SYMBOL_KIND_NAMES: Record<number, string> = {
   1: "file",
@@ -12,7 +15,7 @@ const SYMBOL_KIND_NAMES: Record<number, string> = {
   10: "enum",
   11: "interface",
   12: "function",
-  13: "variable",
+  [VARIABLE_KIND]: "variable",
   14: "constant",
   15: "string",
   16: "number",
@@ -68,7 +71,7 @@ export interface OutlineSymbol {
  * blindly, so a missing `range` fails loudly and by name instead of a bare "Cannot read properties of
  * undefined" a few frames down.
  */
-function assertHierarchical(s: { readonly name: string; readonly range?: unknown }): void {
+export function assertHierarchical(s: { readonly name: string; readonly range?: unknown }): void {
   if (!s.range) {
     throw new Error(
       `the language server returned a flat SymbolInformation entry ("${s.name}") instead of a hierarchical ` +

@@ -294,7 +294,9 @@ export class LspSession {
     // no indexing progress, so it is cold again regardless of whether the prior process was warm,
     // and anything waiting on the old process's readiness is waiting on a proof it can no longer get.
     // That last part is only true of a replacement: a first spawn takes nothing away from anyone.
-    this.abandonReadiness(this.process !== undefined);
+    const replacing = this.process !== undefined;
+    if (replacing) this.processGeneration++;
+    this.abandonReadiness(replacing);
     this.openInProcess.clear();
     this.openedStamps.clear();
     this.sentText.clear();
@@ -365,6 +367,8 @@ export class LspSession {
    */
   private discardProcess(proc: LspProcess): void {
     this.discarded.add(proc);
+    // Counted before the reference is dropped: after that, the next spawn sees no child to replace.
+    if (this.process !== undefined) this.processGeneration++;
     if (this.process === proc) {
       this.process = undefined;
       this.sentText.clear();
@@ -528,8 +532,8 @@ export class LspSession {
     this.initializeAnswer = undefined;
     // A replacement process has announced nothing yet and holds no document, so everything the last one's
     // progress said — including an indexing round still running inside it — died with it. Anything that was
-    // measuring the old one is told so by the generation, not by a verdict it cannot stand behind.
-    if (this.process !== undefined) this.processGeneration++;
+    // measuring the old one is told so by the generation, which the caller moves, not by a verdict it cannot
+    // stand behind.
     this.watchedProgress.clear();
     this.tokensInFlight.clear();
     this.progressObserved = false;

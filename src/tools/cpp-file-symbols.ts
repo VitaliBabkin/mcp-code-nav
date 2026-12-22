@@ -15,7 +15,11 @@ import {
 import { PathInput } from "./input-limits.js";
 import type { NavigationLimit } from "./navigation-limits.js";
 import { reasonOfError } from "./reason-of-error.js";
-import { cppSourceRoots, type CppSourceRootsBlock } from "../clang-query/derived-source-roots.js";
+import {
+  COMPILE_DB_UNLISTABLE,
+  cppSourceRoots,
+  type CppSourceRootsBlock,
+} from "../clang-query/derived-source-roots.js";
 import {
   CLANGD_DISK_CLAUSE,
   CPP_PROJECT_ROOT_DESCRIPTION,
@@ -90,7 +94,7 @@ export async function runCppFileSymbols(
     const block = degraded
       ? cppSourceRoots(declaredRoots(input.sourceRoots), () => ({
           kind: "none",
-          reason: "compile-db-unlistable",
+          reason: COMPILE_DB_UNLISTABLE,
         }))
       : resolveCppSourceRoots(input.projectRoot, input.sourceRoots).block;
     sourceRoots = block;

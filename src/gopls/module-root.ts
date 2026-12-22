@@ -17,7 +17,7 @@ export type ModuleRootOutcome =
   | { readonly kind: "not-in-module"; readonly searchedFrom: string };
 
 export const GO_MOD = "go.mod";
-const GO_WORK = "go.work";
+export const GO_WORK = "go.work";
 
 /**
  * What shape the path a module is derived from has. A file's `go.mod` can only be at or above its own

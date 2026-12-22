@@ -29,6 +29,11 @@ export function tsLanguageId(file: string): string {
   return LANGUAGE_IDS[extname(file).toLowerCase()] ?? "typescript";
 }
 
+/** Whether `file` is TypeScript without JSX, where a `<` never opens an element. */
+export function isTypeScriptFile(file: string): boolean {
+  return LANGUAGE_IDS[extname(file).toLowerCase()] === "typescript";
+}
+
 /** Whether `file` is one of the TS-family or JS-family sources this backend answers for. */
 export function isTsOrJsSourceFile(file: string): boolean {
   return SOURCE_EXTENSIONS.has(extname(file).toLowerCase());

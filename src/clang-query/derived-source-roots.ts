@@ -8,9 +8,11 @@ import { isSkippedDirName } from "../paths/cpp-sources.js";
 /** How far above `projectRoot` a derived source root may sit; four covers `out/build/<preset>` plus one. */
 export const SOURCE_ROOT_MAX_ASCENT = 4;
 
+export const COMPILE_DB_UNLISTABLE = "compile-db-unlistable";
+
 /** Why no root was derived; `sources-under-project-root` is not a failure - projectRoot alone is the tree. */
 export type SourceRootDerivationReason =
-  "compile-db-unlistable" | "sources-under-project-root" | "no-ancestor-holds-sources";
+  typeof COMPILE_DB_UNLISTABLE | "sources-under-project-root" | "no-ancestor-holds-sources";
 
 export type SourceRootDerivation =
   | { readonly kind: "derived"; readonly root: string; readonly tusOutsideRoots: number }
@@ -41,7 +43,7 @@ export function deriveSourceRoot(
   projectRoot: string,
   tus: readonly string[] | undefined,
 ): SourceRootDerivation {
-  if (tus === undefined) return { kind: "none", reason: "compile-db-unlistable" };
+  if (tus === undefined) return { kind: "none", reason: COMPILE_DB_UNLISTABLE };
   const outside = tus.filter((tu) => escapesRoot(pathKey(projectRoot), pathKey(tu)));
   if (outside.length === 0) return { kind: "none", reason: "sources-under-project-root" };
 

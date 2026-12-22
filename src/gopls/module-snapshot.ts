@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, type Dirent } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileStamp } from "../lsp/file-stamp.js";
-import { GO_MOD } from "./module-root.js";
+import { GO_MOD, GO_WORK } from "./module-root.js";
 
 /**
  * Entries one walk may enumerate before it gives up. Counted over every directory entry seen, not over
@@ -39,7 +39,7 @@ function isNestedModule(dir: string): boolean {
 
 /** `.go` sources plus the module and workspace files, which are the only ones the graph depends on. */
 function isTrackedFile(name: string): boolean {
-  return extname(name) === ".go" || name === GO_MOD || name === "go.work";
+  return extname(name) === ".go" || name === GO_MOD || name === GO_WORK;
 }
 
 function visitFile(dir: string, name: string, state: WalkState): void {
