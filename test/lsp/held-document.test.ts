@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GO_MOD } from "../../src/gopls/module-root.js";
+import { RequestTimeoutError } from "../../src/lsp/request-control.js";
 import { tsgoConfig } from "../../src/lsp/server-config.js";
 import { pathKey } from "../../src/paths/path-containment.js";
 import { fakeServer, sessionOver } from "../helpers/fake-lsp.js";
@@ -19,12 +21,27 @@ let dir: string;
 let held: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "held-"));
-  held = join(dir, "go.mod");
+  held = join(dir, GO_MOD);
   writeFileSync(held, "module m\n");
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
+
+/** A session whose server answered `initialize` and then let the outline request for `held` time out. */
+async function timedOut(): Promise<ReturnType<typeof sessionOver>> {
+  const server = fakeServer({
+    respond: (method) => (method === "initialize" ? {} : new Promise(() => {})),
+  });
+  const session = sessionOver(server, {
+    config: CONFIG,
+    readFile: () => "",
+    requestTimeoutMs: 5,
+  });
+
+  await expect(session.documentSymbol(held)).rejects.toThrow(RequestTimeoutError);
+  return session;
+}
 
 describe("what a session remembers about its documents", () => {
   it("keeps the stamp of a held change-barrier document across the barrier", async () => {
@@ -41,18 +58,15 @@ describe("what a session remembers about its documents", () => {
   });
 
   it("releases the sent texts when a timed-out server is thrown away", async () => {
-    const server = fakeServer({
-      respond: (method) => (method === "initialize" ? {} : new Promise(() => {})),
-    });
-    const session = sessionOver(server, {
-      config: CONFIG,
-      readFile: () => "",
-      requestTimeoutMs: 5,
-    });
-
-    await expect(session.documentSymbol(held)).rejects.toThrow();
+    const session = await timedOut();
 
     expect(inner<Map<string, string>>(session, "sentText")).toEqual(new Map());
+  });
+
+  it("counts a timed-out server as replaced, so nothing proved on it is reused", async () => {
+    const session = await timedOut();
+
+    expect(session.generation()).toBe(1);
   });
 
   it("does not record a held file as opened on behalf of a replaced process", async () => {

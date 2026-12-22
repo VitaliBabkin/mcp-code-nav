@@ -344,9 +344,6 @@ async function fromOneFile(
   return answered(opened, symbol, matched, "document-symbol", file, false);
 }
 
-/** The module root's own build file: the document a module cannot lack, and the one a module-wide question
- *  can name without being told any file. */
-
 /**
  * A module-wide question has no file to outline, so nothing before the readiness proof would reach the
  * child — and a wait cannot report a server that never started: it has no process to time out against, so

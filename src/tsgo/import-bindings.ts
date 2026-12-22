@@ -4,10 +4,8 @@
  * outline. The entries take the shape tsgo 7.0 gave them, so a server that still lists a binding and this read
  * agree on where its name is. `export { a }` and `export … from` are still listed by the server.
  */
-import type { LspDocumentSymbol } from "../clangd/outline.js";
-
-/** The LSP `SymbolKind.Variable`, the kind tsgo reports a binding under. */
-export const VARIABLE = 13;
+import { assertHierarchical, type LspDocumentSymbol, VARIABLE_KIND } from "../clangd/outline.js";
+import { isTypeScriptFile } from "./language.js";
 
 interface Token {
   readonly kind: "word" | "string" | "punct" | "other";
@@ -17,8 +15,8 @@ interface Token {
   readonly newlineBefore: boolean;
   /** How many braces are open around the token. */
   readonly depth: number;
-  /** A `)` closing the head of a statement: what follows it starts an expression. */
-  readonly closesHead: boolean;
+  /** A `)` closing a statement head, or a `}` closing a block: what follows it starts an expression. */
+  readonly beforeExpression: boolean;
 }
 
 const TRIVIA = /(?:\s|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?(?:\*\/|$))+/y;
@@ -57,7 +55,7 @@ function endsValue(tokens: readonly Token[], index: number): boolean {
   if (token.kind === "word") return previous?.text === "." || !BEFORE_EXPRESSION.has(token.text);
   // A template chunk ending in `${` opens a substitution.
   if (token.kind !== "punct") return !(token.kind === "other" && token.text.endsWith("${"));
-  if (")]}".includes(token.text)) return !token.closesHead;
+  if (")]}".includes(token.text)) return !token.beforeExpression;
   // The postfix forms: `x!`, `i++`, `i--`.
   // After a `}` it is read as a negation: a block ends there far more often than an object is asserted.
   if (token.text === "!") {
@@ -68,11 +66,29 @@ function endsValue(tokens: readonly Token[], index: number): boolean {
 }
 
 const HEADS = new Set(["if", "while", "for", "with"]);
+/** What makes a head word before a `(` a property or private name. */
+const MEMBER_PREFIX = new Set([".", "#"]);
+/** The tokens after which a `{` opens a block. */
+const BLOCK_BEFORE = new Set([";", "{", "}", ")", "else", "do", "try", "finally"]);
 
 /** Whether a `(` after `tokens` opens the head of a statement, and not a call. */
 function opensHead(tokens: readonly Token[]): boolean {
   const word = tokens.at(-1)?.text === "await" && tokens.at(-2)?.text === "for" ? 2 : 1;
-  return HEADS.has(tokens.at(-word)?.text ?? "") && tokens.at(-word - 1)?.text !== ".";
+  return (
+    HEADS.has(tokens.at(-word)?.text ?? "") && !MEMBER_PREFIX.has(tokens.at(-word - 1)?.text ?? "")
+  );
+}
+
+type Brace = "block" | "object";
+
+/**
+ * What a `{` after `tokens` opens. A class body and a `case` block read as objects, which only matters to a
+ * `/` or `<` written right after them.
+ */
+function braceAfter(tokens: readonly Token[]): Brace {
+  const last = tokens.at(-1)?.text;
+  if (last === undefined || BLOCK_BEFORE.has(last)) return "block";
+  return last === ">" && tokens.at(-2)?.text === "=" ? "block" : "object";
 }
 
 function skipTrivia(text: string, at: number): number {
@@ -180,15 +196,15 @@ class Jsx {
  */
 function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; closedAt?: number } {
   const tokens: Token[] = [];
-  /** One entry per open brace: `true` where it is a template substitution. */
-  const braces: boolean[] = [];
+  /** One entry per open brace. */
+  const braces: ("substitution" | Brace)[] = [];
   /** One entry per open parenthesis: `true` where it opens a statement head. */
   const parens: boolean[] = [];
   let at = from ?? 0;
   let newlineBefore = false;
-  const push = (kind: Token["kind"], value: string): void => {
+  const push = (kind: Token["kind"], value: string, closesBlock = false): void => {
     const depth = braces.length;
-    const closesHead = value === ")" && parens.pop() === true;
+    const beforeExpression = closesBlock || (value === ")" && parens.pop() === true);
     if (value === "(") parens.push(opensHead(tokens));
     tokens.push({
       kind,
@@ -197,7 +213,7 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
       to: at + value.length,
       newlineBefore,
       depth,
-      closesHead,
+      beforeExpression,
     });
     at += value.length;
     newlineBefore = false;
@@ -205,7 +221,17 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
   const template = (): void => {
     const chunk = matchAt(TEMPLATE, text, at) as string;
     push("other", chunk);
-    if (chunk.length > 1 && chunk.endsWith("${")) braces.push(true);
+    if (chunk.length > 1 && chunk.endsWith("${")) braces.push("substitution");
+  };
+  const closeBrace = (): void => {
+    const closed = braces.pop();
+    if (closed === "substitution") template();
+    else push("punct", "}", closed === "block");
+  };
+  const punct = (char: string): void => {
+    const brace = char === "{" ? braceAfter(tokens) : undefined;
+    push("punct", char);
+    if (brace !== undefined) braces.push(brace);
   };
   while (at < text.length) {
     const trivia = matchAt(TRIVIA, text, at);
@@ -230,11 +256,8 @@ function tokenize(text: string, jsx: Jsx, from?: number): { tokens: Token[]; clo
     else if (char === "`") template();
     else if (char === "}" && from !== undefined && braces.length === 0) {
       return { tokens, closedAt: at + 1 };
-    } else if (char === "}" && braces.pop() === true) template();
-    else {
-      push("punct", char);
-      if (char === "{") braces.push(false);
-    }
+    } else if (char === "}") closeBrace();
+    else punct(char);
   }
   return { tokens };
 }
@@ -346,15 +369,16 @@ function positionReader(text: string): (offset: number) => { line: number; chara
 
 /** The name an identifier spells, its `\u` escapes read. */
 const cooked = (name: string): string =>
-  name.replace(ESCAPE, (_, four: string | undefined, braced: string | undefined) =>
-    String.fromCodePoint(Number.parseInt(four ?? (braced as string), 16)),
-  );
+  name.replace(ESCAPE, (escape, four: string | undefined, braced: string | undefined) => {
+    const code = Number.parseInt(four ?? (braced as string), 16);
+    return code > 0x10ffff ? escape : String.fromCodePoint(code);
+  });
 
 /** `file` decides whether `<` may open JSX: in a `.ts` file it is a type assertion or a generic. */
 export function importBindings(text: string, file = ""): LspDocumentSymbol[] {
   // No statement without the keyword, so such a file is not worth tokenizing.
   if (!text.includes("import")) return [];
-  const { tokens } = tokenize(text, new Jsx(text, !/\.[mc]?ts$/i.test(file)));
+  const { tokens } = tokenize(text, new Jsx(text, !isTypeScriptFile(file)));
   const statement = new Statement(tokens);
   const position = positionReader(text);
   const span = (first: number, last: number) => ({
@@ -365,7 +389,7 @@ export function importBindings(text: string, file = ""): LspDocumentSymbol[] {
     if (!startsStatement(tokens, index)) return [];
     return statement.bindings(index).map(({ first, last, name }) => ({
       name: cooked((tokens[name] as Token).text),
-      kind: VARIABLE,
+      kind: VARIABLE_KIND,
       range: span(first, last),
       selectionRange: span(name, name),
     }));
@@ -383,8 +407,7 @@ export function withImportBindings(
   symbols: readonly LspDocumentSymbol[],
   file?: string,
 ): LspDocumentSymbol[] {
-  // A flat `SymbolInformation` answer is rejected by name where the outline is read.
-  if (symbols.some((entry) => (entry.range as unknown) === undefined)) return [...symbols];
+  symbols.forEach(assertHierarchical);
   const listed = new Set(symbols.map(nameStart));
   const missing = importBindings(text, file).filter((binding) => !listed.has(nameStart(binding)));
   if (missing.length === 0) return [...symbols];

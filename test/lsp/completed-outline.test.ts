@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LspDocumentSymbol } from "../../src/clangd/outline.js";
+import { type LspDocumentSymbol, VARIABLE_KIND } from "../../src/clangd/outline.js";
 import { tsgoConfig } from "../../src/lsp/server-config.js";
-import { VARIABLE } from "../../src/tsgo/import-bindings.js";
 import { sym } from "../helpers/fake-clangd.js";
 import { fakeServer, sessionOver } from "../helpers/fake-lsp.js";
 
@@ -9,7 +8,7 @@ const TSGO = tsgoConfig({ executable: "tsc", version: "7.1.0", source: "global" 
 const CONFIG = { ...TSGO, moduleSnapshot: () => new Map<string, string>() };
 // On line 1, so that an import added from line 0 sorts before it.
 const AT = { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } };
-const DECLARED = { ...sym("z", VARIABLE), range: AT, selectionRange: AT };
+const DECLARED = { ...sym("z", VARIABLE_KIND), range: AT, selectionRange: AT };
 const IMPORTING = 'import a from "./t.js";\n';
 
 function running(answer: LspDocumentSymbol[] | null, text: () => string, config = CONFIG) {
@@ -41,6 +40,12 @@ describe.each(ROUTES)("the completed %s outline", (_route, outlineOf) => {
 
   it("answers the bindings where the server answered null", async () => {
     const { session } = running(null, () => IMPORTING);
+    expect(await outlineOf(session)).toEqual(["a"]);
+  });
+
+  it("reads a .ts file's type assertion as no JSX", async () => {
+    const text = 'const n = <number>x;\nimport a from "./t.js";\nconst s = "</number>";';
+    const { session } = running(null, () => text);
     expect(await outlineOf(session)).toEqual(["a"]);
   });
 

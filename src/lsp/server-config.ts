@@ -261,12 +261,15 @@ export const clangdNoDatabaseConfig: LanguageServerConfig = {
   indexSnapshot: undefined,
 };
 
+/** The LSP language id of a `go.mod` document. */
+const GO_MOD_LANGUAGE_ID = "go.mod";
+
 export const goplsConfig: LanguageServerConfig = {
   id: "gopls",
   command: "gopls",
   commandEnvOverride: "MCP_CODE_NAV_GOPLS",
   installHint: "run go install golang.org/x/tools/gopls@latest",
-  languageIdFor: (file) => (basename(file) === GO_MOD ? GO_MOD : "go"),
+  languageIdFor: (file) => (basename(file) === GO_MOD ? GO_MOD_LANGUAGE_ID : "go"),
   argv: () => [],
   // GOWORK=off keeps one answer inside one module; GOTOOLCHAIN=local keeps a
   // `go.mod` that demands a newer toolchain from turning a read-only lookup into a download.

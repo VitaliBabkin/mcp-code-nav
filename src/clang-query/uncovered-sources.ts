@@ -7,6 +7,7 @@ import {
   type CappedList,
   type RankedPath,
 } from "../paths/ranked-paths.js";
+import { COMPILE_DB_UNLISTABLE } from "./derived-source-roots.js";
 import type { ProjectFingerprint } from "./project-fingerprint.js";
 
 /** Sources the fingerprint walk VISITED under the declared source roots that no compile-database entry
@@ -23,7 +24,7 @@ export type UncoveredSourcesUnavailable =
   | "walk-incomplete"
   | "root-under-skipped-dir"
   | "ignored-paths-unreadable"
-  | "compile-db-unlistable";
+  | typeof COMPILE_DB_UNLISTABLE;
 
 /** Capped so a misconfigured project (wrong build directory) cannot flood the payload; `count` stays exact. */
 export const UNCOVERED_SOURCES_LIMIT = 20;
@@ -128,7 +129,7 @@ export function uncoveredSourcesBlock(facts: UncoveredSourceFacts): UncoveredSou
   if (walk.unreachableSourceRoots.length > 0) return unavailable("root-under-skipped-dir");
   const ignoredPaths = readIgnoredPaths();
   if (ignoredPaths === undefined) return unavailable("ignored-paths-unreadable");
-  if (compileDbTus === undefined) return unavailable("compile-db-unlistable");
+  if (compileDbTus === undefined) return unavailable(COMPILE_DB_UNLISTABLE);
   const unlisted = rankUnlisted(sourceTus, compileDbTus);
   const visible = new Set(
     filterIgnoredSources(
